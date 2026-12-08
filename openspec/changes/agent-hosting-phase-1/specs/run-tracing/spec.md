@@ -1,0 +1,53 @@
+# Spec Delta
+
+## Purpose
+
+每次运行的每一步都可回看：步骤、token 与耗时、错误；运行列表给出聚合指标；trace 同步导出到自托管 Langfuse 供跨运行检索与成本统计。
+
+## ADDED Requirements
+
+### Requirement: 步骤记录
+系统 MUST 为运行的每一步记录：类型（model_call、tool_call、tool_result、final）、起止时间、耗时、输入、输出、错误（如有）；模型调用 MUST 记录 token 用量与模型名。
+
+#### Scenario: 查看完整运行
+- **WHEN** 用户打开一次成功运行的详情
+- **THEN** 按时间顺序看到每一步的类型、耗时、输入输出，模型调用步骤还显示 token 用量和模型名
+
+### Requirement: 运行详情时间线
+运行详情页 SHALL 以时间线展示步骤，每步可展开查看完整输入与输出。
+
+#### Scenario: 展开步骤
+- **WHEN** 用户点击某个 tool_result 步骤
+- **THEN** 看到该工具调用的完整参数和返回内容
+
+### Requirement: 运行列表指标
+运行列表页 SHALL 按智能体展示：成功率、平均步数、平均 token、p95 延迟；指标 MUST 只统计 mode 为 api 的运行。
+
+#### Scenario: 指标排除 playground
+- **WHEN** 某智能体有 10 次 api 运行全部成功，5 次 playground 运行全部失败
+- **THEN** 列表显示成功率为 100%
+
+### Requirement: 失败原因
+失败运行 MUST 记录失败原因（step_limit_exceeded、timeout、model_error、approval_rejected、budget_exceeded、repeated_tool_failures 之一）并在列表和详情可见。
+
+#### Scenario: 查看失败原因
+- **WHEN** 用户打开一个因超时失败的运行
+- **THEN** 详情显示状态 failed 与原因 timeout
+
+### Requirement: Langfuse 导出
+系统 SHALL 把每次运行作为一条 trace 导出到自托管 Langfuse，包含每一步的 span 与 token 用量；Langfuse 不可用时 MUST NOT 影响运行执行。
+
+#### Scenario: Langfuse 正常
+- **WHEN** 一次运行完成且 Langfuse 可用
+- **THEN** Langfuse 中可按 run id 检索到该 trace 及其步骤 span
+
+#### Scenario: Langfuse 不可用
+- **WHEN** Langfuse 宕机期间执行一次运行
+- **THEN** 运行正常完成，平台日志记录导出失败
+
+### Requirement: 运行检索
+运行列表页 SHALL 支持按智能体、状态、mode、时间范围筛选。
+
+#### Scenario: 筛选失败运行
+- **WHEN** 用户选择状态 failed、最近 7 天
+- **THEN** 只显示该时间范围内的失败运行
