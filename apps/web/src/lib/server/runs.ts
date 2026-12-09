@@ -183,3 +183,28 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     })),
   };
 }
+
+export async function runExists(runId: string): Promise<boolean> {
+  const rows = await db.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).limit(1);
+  return rows.length > 0;
+}
+
+/** 批准：waiting_approval → queued 并清空领取信息（原子条件更新；非 waiting 返回 null）。 */
+export async function approveRun(runId: string): Promise<void | null> {
+  const rows = await db
+    .update(runs)
+    .set({ status: "queued", worker_id: null, claim_token: null })
+    .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
+    .returning({ id: runs.id });
+  return rows.length === 0 ? null : undefined;
+}
+
+/** 拒绝：waiting_approval → failed / approval_rejected（原子条件更新；非 waiting 返回 null）。 */
+export async function rejectRun(runId: string): Promise<void | null> {
+  const rows = await db
+    .update(runs)
+    .set({ status: "failed", failure_reason: "approval_rejected", finished_at: new Date() })
+    .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
+    .returning({ id: runs.id });
+  return rows.length === 0 ? null : undefined;
+}
