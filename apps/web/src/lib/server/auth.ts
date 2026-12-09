@@ -54,7 +54,10 @@ export async function createSession(userId: string): Promise<{ token: string; ex
 }
 
 export function readCookie(req: Request, name: string): string | null {
-  const header = req.headers.get("cookie");
+  return readCookieHeader(req.headers.get("cookie") ?? "", name);
+}
+
+export function readCookieHeader(header: string, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {
     const [k, ...v] = part.trim().split("=");
@@ -64,7 +67,11 @@ export function readCookie(req: Request, name: string): string | null {
 }
 
 export async function getSessionUser(req: Request): Promise<SafeUser | null> {
-  const token = readCookie(req, SESSION_COOKIE);
+  return getSessionUserByCookieHeader(req.headers.get("cookie") ?? "");
+}
+
+export async function getSessionUserByCookieHeader(cookieHeader: string): Promise<SafeUser | null> {
+  const token = readCookieHeader(cookieHeader, SESSION_COOKIE);
   if (!token) return null;
   const [row] = await db
     .select({ user: users, expires_at: auth_sessions.expires_at })
