@@ -1,13 +1,15 @@
 import { eq } from "drizzle-orm";
 import { Pool } from "pg";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agents, model_providers } from "@agent-base/db/schema";
 import { createCipher } from "@agent-base/core";
+import { error as stubError, startStubModel, type StubModel } from "@agent-base/stub-model";
 import { POST as login } from "../src/app/api/auth/login/route";
 import { POST as setup } from "../src/app/api/auth/setup/route";
 import { POST as createUser } from "../src/app/api/users/route";
 import { DELETE, PATCH } from "../src/app/api/model-providers/[id]/route";
 import { GET, POST } from "../src/app/api/model-providers/route";
+import { POST as testConnection } from "../src/app/api/model-providers/test/route";
 import { db } from "../src/lib/server/db";
 import { get, mustCookie, post, resetDb } from "./setup";
 
@@ -100,5 +102,44 @@ describe("model-providers", () => {
     const ok = await DELETE(new Request(`http://localhost/api/model-providers/${id}`, { method: "DELETE", headers: { cookie: admin } }), { params: Promise.resolve({ id }) });
     expect(ok.status).toBe(200);
     expect(await db.query.model_providers.findMany()).toHaveLength(0);
+  });
+});
+
+describe("model-providers / test (先测后存)", () => {
+  let stub!: StubModel;
+  beforeAll(async () => {
+    stub = await startStubModel({ port: 0 });
+  });
+  afterAll(() => stub.close());
+  beforeEach(async () => {
+    await resetDb();
+    await stub.reset();
+  });
+
+  it("member 被拒", async () => {
+    await bootstrap();
+    const res = await testConnection(post({ ...VALID }, "bogus"));
+    expect(res.status).toBe(401);
+  });
+
+  it("配置正确时返回成功", async () => {
+    const { admin } = await bootstrap();
+    const res = await testConnection(post({ ...VALID, baseUrl: `${stub.url()}/v1` }, admin));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it("上游 401 返回鉴权失败", async () => {
+    const { admin } = await bootstrap();
+    await stub.setScript([stubError(401, "invalid api key")]);
+    const res = await testConnection(post({ ...VALID, baseUrl: `${stub.url()}/v1` }, admin));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { ok: boolean; error: string })).toMatchObject({ ok: false, error: expect.stringMatching(/鉴权失败/) });
+  });
+
+  it("连不上返回明确错误", async () => {
+    const { admin } = await bootstrap();
+    const res = await testConnection(post({ ...VALID, baseUrl: "http://127.0.0.1:9/v1" }, admin));
+    expect(((await res.json()) as { ok: boolean; error: string })).toMatchObject({ ok: false, error: expect.stringMatching(/无法连接/) });
   });
 });
