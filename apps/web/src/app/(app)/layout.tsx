@@ -7,6 +7,7 @@ const NAV = [
   { href: "/agents", label: "智能体" },
   { href: "/runs", label: "运行记录" },
 ];
+const ADMIN_NAV = [{ href: "/model-providers", label: "模型供应商" }];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
@@ -23,6 +24,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 {n.label}
               </Link>
             ))}
+            {user?.role === "admin"
+              ? ADMIN_NAV.map((n) => (
+                  <Link key={n.href} href={n.href} className="text-muted-foreground hover:text-foreground">
+                    {n.label}
+                  </Link>
+                ))
+              : null}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
             {user ? <span>{user.email}</span> : null}

@@ -5,16 +5,18 @@ loadDotEnv();
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL 未设置");
+// 多个 worktree 并行跑 e2e 时各用各的端口
+const PORT = Number(process.env.E2E_PORT ?? 3100);
 
 export default defineConfig({
   testDir: "./e2e",
   timeout: 90_000,
   fullyParallel: false,
   workers: 1,
-  use: { baseURL: "http://localhost:3100" },
+  use: { baseURL: `http://localhost:${PORT}` },
   webServer: {
-    command: "pnpm dev -p 3100",
-    url: "http://localhost:3100/api/auth/me",
+    command: `pnpm dev -p ${PORT}`,
+    url: `http://localhost:${PORT}/api/auth/me`,
     reuseExistingServer: true,
     timeout: 180_000,
     env: {

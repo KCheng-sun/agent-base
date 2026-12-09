@@ -8,15 +8,11 @@ test.beforeAll(async () => {
   stub = await startStubModel({ port: 0 });
 });
 test.afterAll(() => stub.close());
-test.beforeEach(async () => {
+
+test.beforeEach(async ({ request }) => {
   await resetDb();
   await stub.reset();
-  await page.request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
-});
-
-let page: Page;
-test.beforeEach(async ({ browser }) => {
-  page = await browser.newPage();
+  await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
 });
 
 async function loginAs(page: Page, email: string, password: string) {
@@ -27,7 +23,7 @@ async function loginAs(page: Page, email: string, password: string) {
   await expect(page).toHaveURL(/\/agents/);
 }
 
-test("admin 创建供应商：测试连接成功、保存后列表显示且密钥为掩码", async () => {
+test("admin 创建供应商：测试连接成功、保存后列表显示且密钥为掩码", async ({ page }) => {
   await loginAs(page, "admin@example.com", "admin-password");
   await page.getByRole("link", { name: "模型供应商" }).click();
   await expect(page).toHaveURL(/\/model-providers/);
@@ -48,11 +44,10 @@ test("admin 创建供应商：测试连接成功、保存后列表显示且密�
   await expect(page.getByText("sk-live")).toHaveCount(0);
 });
 
-test("member 访问供应商页面被拒", async () => {
-  const admin = await page.request.post("/api/auth/login", { data: { email: "admin@example.com", password: "admin-password" } });
-  const cookie = (await admin.headers()["set-cookie"]) ?? "";
-  await page.request.post("/api/users", { data: { email: "m@example.com", password: "member-password" }, headers: { cookie } });
-  await page.request.post("/api/auth/logout");
+test("member 访问供应商页面被拒", async ({ page, request }) => {
+  // request 与 page 共享 cookie，此刻已是 admin
+  await request.post("/api/users", { data: { email: "m@example.com", password: "member-password" } });
+  await request.post("/api/auth/logout");
 
   await loginAs(page, "m@example.com", "member-password");
   await page.goto("/model-providers");
