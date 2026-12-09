@@ -59,8 +59,8 @@
 
 ## 9. 队列与 worker（spec: agent-runtime）
 
-- [ ] 9.1 队列领取：`FOR UPDATE SKIP LOCKED` + `worker_id` + `claim_token`，可配置并发；验证集成测试：并发 2 时 5 个运行最多 2 个 running，两个 worker 争抢同一运行只有一个成功，`claim_token` 不匹配的条件更新影响 0 行
-- [ ] 9.2 心跳与陈旧回收：5s 心跳、60s 阈值、重置为 `queued` 并清 `claim_token`；验证集成测试（缩短间隔）：伪造过期心跳被回收，正常心跳不被回收，被接管的旧 worker 下一次持久化失败并退出
+- [x] 9.1 队列领取：`FOR UPDATE SKIP LOCKED` + `worker_id` + `claim_token`，可配置并发；验证集成测试：并发 2 时 5 个运行最多 2 个 running，两个 worker 争抢同一运行只有一个成功，`claim_token` 不匹配的条件更新影响 0 行
+- [x] 9.2 心跳与陈旧回收：5s 心跳、60s 阈值、重置为 `queued` 并清 `claim_token`；验证集成测试（缩短间隔）：伪造过期心跳被回收，正常心跳不被回收，被接管的旧 worker 下一次持久化失败并退出
 - [ ] 9.3 worker 进程入口：领取 → 执行循环 → 持久化，`mode` 写入，优雅退出（完成当前步后停止）；验证测试：以 `FakeModelClient` 装配 worker 对测试库跑完一个 queued 运行，状态与步骤正确
 
 ## 10. 运行记录与观测（spec: run-tracing）

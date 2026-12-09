@@ -6,3 +6,6 @@ export * from "./tools/mcp-client";
 export * from "./ai-sdk-model-client";
 export * from "./schemas";
 export * from "./agent-config.ts";
+export * from "./agent-loop.ts";
+export * from "./context-truncation.ts";
+export * from "./system-prompt.ts";
