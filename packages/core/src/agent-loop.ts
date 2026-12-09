@@ -249,7 +249,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
           type: "tool_result",
           startedAt: new Date(),
           durationMs: Date.now() - t0,
-          input: { name: call.name },
+          input: { name: call.name, args: call.args },
           output: result.ok ? result.content : null,
           error: result.ok ? null : result.error,
           tokens: null,
