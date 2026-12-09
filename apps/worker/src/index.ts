@@ -1,2 +1,95 @@
-// @agent-base/worker — 运行执行器入口。随任务 9.3 填充。
-export {};
+import { claimRuns, createDb, heartbeatRun, reclaimStaleRuns } from "@agent-base/db";
+import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
+import { buildRunToolExecutor } from "./executors";
+import { processClaimedRun, type ClaimedRunHandle } from "./runner";
+
+/**
+ * worker 进程入口：轮询领取 → 解析装配（真实模型客户端与工具执行器）→ 执行循环 → 持久化。
+ * 心跳 5s、陈旧回收阈值 60s（环境变量可覆盖）；SIGTERM/SIGINT 完成当前运行后退出。
+ */
+const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY ?? 2);
+const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1_000);
+const HEARTBEAT_INTERVAL_MS = Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS ?? 5_000);
+const RECLAIM_THRESHOLD_MS = Number(process.env.WORKER_RECLAIM_THRESHOLD_MS ?? 60_000);
+const WORKER_ID = process.env.WORKER_ID ?? `worker-${process.pid}`;
+
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL 未设置：worker 无法连接队列，拒绝启动");
+}
+
+const db = createDb(process.env.DATABASE_URL);
+const modelClient = new AiSdkModelClient();
+
+let active: ClaimedRunHandle[] = [];
+let stopping = false;
+const timers: Array<ReturnType<typeof setInterval>> = [];
+
+const cipher = cipherFromEnv(); // MASTER_KEY 缺失或长度不对时拒绝启动（core crypto 契约）
+
+async function executeOne(run: ClaimedRunHandle) {
+  try {
+    const result = await processClaimedRun({
+      db,
+      run,
+      deps: {
+        createModelClient: () => modelClient,
+        createToolExecutor: (config) => buildRunToolExecutor(db, config, cipher),
+      },
+    });
+    if (result === "taken_over") {
+      console.warn(`[worker ${WORKER_ID}] 运行 ${run.id} 已被接管，放弃`);
+    }
+  } catch (e) {
+    console.error(`[worker ${WORKER_ID}] 运行 ${run.id} 执行异常:`, e);
+  } finally {
+    active = active.filter((r) => r.id !== run.id);
+  }
+}
+
+async function tick() {
+  if (stopping) return;
+  const capacity = CONCURRENCY - active.length;
+  if (capacity <= 0) return;
+  const claimed = await claimRuns({ db, workerId: WORKER_ID, limit: capacity });
+  for (const run of claimed) {
+    active.push(run);
+    void executeOne(run);
+  }
+}
+
+function start() {
+  timers.push(setInterval(() => void tick(), POLL_INTERVAL_MS));
+  timers.push(
+    setInterval(() => {
+      for (const run of active) void heartbeatRun({ db, runId: run.id, claimToken: run.claimToken });
+    }, HEARTBEAT_INTERVAL_MS),
+  );
+  timers.push(
+    setInterval(() => {
+      void reclaimStaleRuns({ db, thresholdMs: RECLAIM_THRESHOLD_MS }).then((ids) => {
+        for (const id of ids) console.warn(`[worker ${WORKER_ID}] 回收陈旧运行 ${id}`);
+      });
+    }, RECLAIM_THRESHOLD_MS),
+  );
+  void tick();
+}
+
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[worker ${WORKER_ID}] 收到退出信号，等待 ${active.length} 个运行完成后退出`);
+}
+
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+
+// 优雅退出：轮询停止后，等活跃运行清零再退出
+timers.push(
+  setInterval(() => {
+    if (stopping && active.length === 0) {
+      for (const t of timers) clearInterval(t);
+      process.exit(0);
+    }
+  }, 200),
+);
+start();

@@ -1,0 +1,189 @@
+import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { claimRuns, createDb, migrate } from "@agent-base/db";
+import { createCipher } from "@agent-base/core";
+import { TEST_DATABASE_URL } from "./setup";
+import { processClaimedRun } from "../src/runner";
+import { FakeModelClient, FakeToolExecutor, toolCall, turn } from "../../../packages/core/tests/fixtures.ts";
+
+const MIGRATIONS_DIR = new URL("../../../packages/db/migrations", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const db = createDb(TEST_DATABASE_URL);
+const cipher = createCipher("dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=");
+
+interface Seeded {
+  runId: string;
+  claimToken: string;
+}
+
+async function seedRun(overrides: { sensitive?: boolean; config?: Record<string, unknown> } = {}): Promise<Seeded> {
+  const agentId = randomUUID();
+  await db.execute(
+    sql`insert into model_providers (name, type, base_url, api_key_enc, models) values ('stub', 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, ${JSON.stringify([{ id: "chat", contextWindow: 64000 }])}::jsonb)`,
+  );
+  const providerId = (
+    (await db.execute(sql`select id from model_providers where name = 'stub'`)) as unknown as { rows: Array<{ id: string }> }
+  ).rows[0]!.id;
+  const config = {
+    systemPrompt: "你是退款专员。",
+    model: { providerId, model: "chat" },
+    fallbackModel: null,
+    policy: { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null },
+    tools: [
+      {
+        toolId: randomUUID(),
+        name: "refund_api",
+        description: "退款",
+        inputSchema: { type: "object", properties: { amount: { type: "number" } }, required: ["amount"] },
+        kind: "http",
+        sensitive: overrides.sensitive ?? false,
+        httpMethod: "POST",
+        httpUrl: "http://stub/refund",
+        httpParamLocation: "body",
+      },
+    ],
+    skills: [{ skillId: randomUUID(), name: "refund_policy", body: "# 退款政策" }],
+    ...overrides.config,
+  };
+  await db.execute(
+    sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '客服', ${providerId}::uuid, 'chat', ${JSON.stringify(config.policy)}::jsonb)`,
+  );
+  const versionId = randomUUID();
+  await db.execute(
+    sql`insert into agent_versions (id, agent_id, version, config) values (${versionId}::uuid, ${agentId}::uuid, 1, ${JSON.stringify(config)}::jsonb)`,
+  );
+  await db.execute(
+    sql`insert into runs (agent_id, agent_version_id, mode, policy, input) values (${agentId}::uuid, ${versionId}::uuid, 'api', ${JSON.stringify(config.policy)}::jsonb, '帮我退款')`,
+  );
+  const runId = (
+    (await db.execute(sql`select id from runs order by created_at desc limit 1`)) as unknown as { rows: Array<{ id: string }> }
+  ).rows[0]!.id;
+  const [claimed] = await claimRuns({ db, workerId: "w-test", limit: 1 });
+  if (!claimed) throw new Error("领取失败");
+  return { runId: claimed.id, claimToken: claimed.claimToken };
+}
+
+async function runRow(runId: string): Promise<Record<string, unknown>> {
+  const res = (await db.execute(sql`select * from runs where id = ${runId}::uuid`)) as unknown as { rows: Array<Record<string, unknown>> };
+  return res.rows[0]!;
+}
+
+async function stepRows(runId: string): Promise<Array<Record<string, unknown>>> {
+  const res = (await db.execute(sql`select * from run_steps where run_id = ${runId}::uuid order by seq`)) as unknown as {
+    rows: Array<Record<string, unknown>>;
+  };
+  return res.rows;
+}
+
+beforeAll(async () => {
+  await migrate({ connectionString: TEST_DATABASE_URL, migrationsDir: MIGRATIONS_DIR });
+});
+
+beforeEach(async () => {
+  await db.execute(sql`truncate table runs restart identity cascade`);
+  await db.execute(sql`truncate table agent_versions restart identity cascade`);
+  await db.execute(sql`truncate table model_providers restart identity cascade`);
+});
+
+describe("worker 运行装配", () => {
+  it("FakeModelClient 装配：跑完 queued 运行，状态、步骤、mode、token 用量正确", async () => {
+    const { runId, claimToken } = await seedRun();
+    const run = { id: runId, workerId: "w-test", claimToken };
+    const outcome = await processClaimedRun({
+      db,
+      run,
+      deps: {
+        createModelClient: () =>
+          new FakeModelClient([
+            turn({ toolCalls: [toolCall("refund_api", { amount: 200 })], finishReason: "tool_calls", usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } }),
+            turn({ content: "退款已完成。", usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 } }),
+          ]),
+        createToolExecutor: async () => new FakeToolExecutor([{ result: { ok: true, content: "退款成功" } }]),
+      },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+
+    const row = await runRow(runId);
+    expect(row["status"]).toBe("succeeded");
+    expect(row["final_output"]).toBe("退款已完成。");
+    expect(row["mode"]).toBe("api"); // mode 随运行持久化
+    expect(row["token_usage"]).toEqual({ promptTokens: 30, completionTokens: 15, totalTokens: 45 });
+    expect(row["failure_reason"]).toBeNull();
+
+    const steps = await stepRows(runId);
+    expect(steps.map((s) => s["type"])).toEqual(["model_call", "tool_call", "tool_result", "model_call", "final"]);
+    expect(steps[0]!["model"]).toBe("chat");
+
+    // 消息历史持久化（系统提示含 skill 注入）
+    const messages = row["messages"] as Array<{ role: string; content?: string }>;
+    expect(messages[0]!.content).toContain("你是退款专员。");
+    expect(messages[0]!.content).toContain("# 退款政策");
+    expect(messages.at(-1)!.content).toBe("退款已完成。");
+  });
+
+  it("敏感工具：运行挂起为 waiting_approval，pending_approval 落库", async () => {
+    const { runId, claimToken } = await seedRun({ sensitive: true });
+    const outcome = await processClaimedRun({
+      db,
+      run: { id: runId, workerId: "w-test", claimToken },
+      deps: {
+        createModelClient: () => new FakeModelClient([turn({ toolCalls: [toolCall("refund_api", { amount: 200 })], finishReason: "tool_calls" })]),
+        createToolExecutor: async () => new FakeToolExecutor([]),
+      },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("waiting_approval");
+    const row = await runRow(runId);
+    expect(row["status"]).toBe("waiting_approval");
+    const pending = row["pending_approval"] as { toolCalls: Array<{ call: { name: string; args: Record<string, unknown> } }> };
+    expect(pending.toolCalls[0]!.call.name).toBe("refund_api");
+    expect(pending.toolCalls[0]!.call.args).toEqual({ amount: 200 });
+  });
+
+  it("审批后恢复：pending_approval 视为已批准，原参数执行一次", async () => {
+    const seeded = await seedRun({ sensitive: true });
+    await processClaimedRun({
+      db,
+      run: { id: seeded.runId, workerId: "w-test", claimToken: seeded.claimToken },
+      deps: {
+        createModelClient: () => new FakeModelClient([turn({ toolCalls: [toolCall("refund_api", { amount: 200 })], finishReason: "tool_calls" })]),
+        createToolExecutor: async () => new FakeToolExecutor([]),
+      },
+    });
+    // 模拟批准：回到队列
+    await db.execute(sql`update runs set status = 'queued' where id = ${seeded.runId}::uuid`);
+
+    const [claimed2] = await claimRuns({ db, workerId: "w-test-2", limit: 1 });
+    const executor = new FakeToolExecutor([{ result: { ok: true, content: "退款成功" } }]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed2!,
+      deps: {
+        createModelClient: () => new FakeModelClient([turn({ content: "退款已完成。" })]),
+        createToolExecutor: async () => executor,
+      },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    expect(executor.calls).toEqual([{ tool: "refund_api", args: { amount: 200 } }]);
+    const row = await runRow(seeded.runId);
+    expect(row["pending_approval"]).toBeNull();
+  });
+
+  it("被接管的运行：返回 taken_over，不再写步骤", async () => {
+    const { runId, claimToken } = await seedRun();
+    // 另一个 worker 接管（改 claim_token 模拟）
+    await db.execute(sql`update runs set claim_token = 'other-token' where id = ${runId}::uuid`);
+    const result = await processClaimedRun({
+      db,
+      run: { id: runId, workerId: "w-test", claimToken },
+      deps: {
+        createModelClient: () => new FakeModelClient([turn({ content: "x" })]),
+        createToolExecutor: async () => new FakeToolExecutor([]),
+      },
+    });
+    expect(result).toBe("taken_over");
+    expect(await stepRows(runId)).toHaveLength(0);
+  });
+});

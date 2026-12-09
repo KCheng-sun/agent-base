@@ -20,3 +20,4 @@ if (!process.env.TEST_DATABASE_URL) {
 }
 
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+process.env.MASTER_KEY ??= "dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=";
