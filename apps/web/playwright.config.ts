@@ -19,6 +19,8 @@ function freePort(): Promise<number> {
   });
 }
 const PORT = Number(process.env.E2E_PORT ?? (await freePort()));
+// 每个 worker 进程会重新 import 本配置：把选定端口写回环境变量，保证 baseURL 与 webServer 一致
+process.env.E2E_PORT = String(PORT);
 
 export default defineConfig({
   testDir: "./e2e",

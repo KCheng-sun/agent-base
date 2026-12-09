@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,7 +11,7 @@ interface ModelRow {
   contextWindow: string;
 }
 
-export function ProviderForm({ onSaved }: { onSaved: () => void }) {
+export function ProviderForm() {
   const router = useRouter();
   const [models, setModels] = useState<ModelRow[]>([{ id: "", contextWindow: "" }]);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -53,18 +53,18 @@ export function ProviderForm({ onSaved }: { onSaved: () => void }) {
     }
   }
 
-  function onTest(e: FormEvent<HTMLFormElement>) {
+  function onTest(e: MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
-    void run(e.currentTarget, "/api/model-providers/test", "连接成功");
+    void run(e.currentTarget.form!, "/api/model-providers/test", "连接成功");
   }
 
-  function onSave(e: FormEvent<HTMLFormElement>) {
+  function onSave(e: MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
-    void run(e.currentTarget, "/api/model-providers", "已保存", () => {
-      (e.target as HTMLFormElement).reset();
+    const form = e.currentTarget.form!;
+    void run(form, "/api/model-providers", "已保存", () => {
+      form.reset();
       setModels([{ id: "", contextWindow: "" }]);
       router.refresh();
-      onSaved();
     });
   }
 
@@ -111,10 +111,10 @@ export function ProviderForm({ onSaved }: { onSaved: () => void }) {
         </p>
       ) : null}
       <div className="flex gap-2 md:col-span-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={onTest as never}>
+        <Button type="button" variant="outline" disabled={busy} onClick={onTest}>
           测试连接
         </Button>
-        <Button type="button" disabled={busy} onClick={onSave as never}>
+        <Button type="button" disabled={busy} onClick={onSave}>
           保存
         </Button>
       </div>

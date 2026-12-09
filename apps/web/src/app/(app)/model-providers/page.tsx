@@ -24,7 +24,7 @@ export default async function ModelProvidersPage() {
       <h1 className="text-2xl font-semibold">模型供应商</h1>
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">新建供应商</h2>
-        <ProviderForm onSaved={() => {}} />
+        <ProviderForm />
       </section>
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">已有供应商</h2>
