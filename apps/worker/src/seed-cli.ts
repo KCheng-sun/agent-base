@@ -1,5 +1,4 @@
-import { seedExampleData } from "./seed";
-import { createDb } from "@agent-base/db";
+import { createDb, seedExampleData } from "@agent-base/db";
 
 /** 首启种子服务入口：幂等种入示例工具与示例智能体后退出。 */
 const url = process.env.DATABASE_URL;

@@ -16,7 +16,7 @@
 | 密码哈希 | @node-rs/argon2（argon2id） | 维护活跃、含 win32 预编译二进制 |
 | 会话 | 不引库，基于 `auth_sessions` 表自实现 cookie 会话 | 表已在 schema 内，约 40 行代码，少一个依赖 |
 | 数据库 / 队列 | PostgreSQL 16 | 唯一持久层，队列用 `FOR UPDATE SKIP LOCKED`，不引入 Redis |
-| 观测 | Langfuse（自托管，OTLP 接入） | 只做 trace 存储与展示；打分逻辑在平台内 |
+| 观测 | Arize Phoenix（自托管，OTLP 接入） | 只做 trace 存储与展示；打分逻辑在平台内 |
 
 ## 自托管部署（最短路径）
 
@@ -25,11 +25,9 @@
 ```bash
 # 1) 准备环境变量
 cp .env.example .env
-#    必填四项（openssl rand -base64 32 生成）：
+#    必填两项（openssl rand -base64 32 生成）：
 #    MASTER_KEY            # 密钥加密主密钥
 #    WORKER_INTERNAL_TOKEN # worker 内部事件流令牌
-#    NEXTAUTH_SECRET       # Langfuse 登录会话
-#    LANGFUSE_SALT         # Langfuse 数据加盐
 
 # 2) 一条命令拉起全部组件
 docker compose up -d
@@ -63,15 +61,7 @@ curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
 
 查看运行过程：平台「运行记录」页有指标与逐步时间线；同一智能体可在 **Playground** 里对话调试（流式文本 + 步骤折叠）。
 
-启用 trace（可选）：打开 http://localhost:3001（Langfuse，首次注册管理员）→ Settings → API Keys 生成密钥，然后在 `.env` 填：
-
-```text
-LANGFUSE_OTLP_ENDPOINT=http://langfuse:3000/api/public/otel
-LANGFUSE_PUBLIC_KEY=pk-lf-…
-LANGFUSE_SECRET_KEY=sk-lf-…
-```
-
-`docker compose up -d worker` 重启后生效；导出失败只记日志，不影响运行。
+查看 trace：打开 http://localhost:6006（Arize Phoenix，无需登录），项目 `agent-base` 下每次运行一条 trace（含模型调用、工具执行与每个持久化步骤的 span），可按属性 `run.id` 检索。导出默认开启；要关闭，在 `.env` 设 `OTLP_TRACES_ENDPOINT=`（空串）后 `docker compose up -d worker`。导出失败只记日志，不影响运行。
 
 ## 本地开发
 

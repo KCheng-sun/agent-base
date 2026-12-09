@@ -7,19 +7,34 @@ import { claimRuns, createDb, migrate } from "@agent-base/db";
 import { createCipher } from "@agent-base/core";
 import { TEST_DATABASE_URL } from "./setup";
 import { processClaimedRun } from "../src/runner";
-import { flushTracing, installTracing, shutdownTracing } from "../src/tracing";
+import { flushTracing, installTracing, shutdownTracing, tracingFromEnv } from "../src/tracing";
 import { FakeModelClient, FakeToolExecutor, toolCall, turn } from "../../../packages/core/tests/fixtures.ts";
 
 const MIGRATIONS_DIR = new URL("../../../packages/db/migrations", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const db = createDb(TEST_DATABASE_URL);
 const cipher = createCipher("dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=");
 
+type Attrs = Record<string, string | number | boolean>;
+type RawAttr = { key: string; value?: { stringValue?: string; intValue?: string | number } };
+
 interface OtelSpan {
   traceId: string;
   spanId: string;
   parentSpanId?: string;
   name: string;
-  attributes: Record<string, string | number | boolean>;
+  attributes: Attrs;
+  resource: Attrs;
+}
+
+/** OTLP/JSON 属性列表 → 扁平对象（span 与 resource 共用）。 */
+function decodeAttrs(list: RawAttr[] | undefined): Attrs {
+  const attrs: Attrs = {};
+  for (const a of list ?? []) {
+    const v = a.value;
+    if (v?.stringValue !== undefined) attrs[a.key] = v.stringValue;
+    else if (v?.intValue !== undefined) attrs[a.key] = Number(v.intValue);
+  }
+  return attrs;
 }
 
 /** OTLP/JSON 收集夹具：接收 /v1/traces POST 并解出 span。 */
@@ -32,23 +47,18 @@ function startCollector(): Promise<{ server: Server; port: number; spans: () => 
       req.on("end", () => {
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: Array<Record<string, unknown>> }> }>;
+            resourceSpans?: Array<{ resource?: { attributes?: RawAttr[] }; scopeSpans?: Array<{ spans?: Array<Record<string, unknown>> }> }>;
           };
           for (const rs of body.resourceSpans ?? []) {
             for (const ss of rs.scopeSpans ?? []) {
               for (const s of ss.spans ?? []) {
-                const attrs: Record<string, string | number | boolean> = {};
-                for (const a of (s["attributes"] as Array<{ key: string; value?: { stringValue?: string; intValue?: string | number } }> | undefined) ?? []) {
-                  const v = a.value;
-                  if (v?.stringValue !== undefined) attrs[a.key] = v.stringValue;
-                  else if (v?.intValue !== undefined) attrs[a.key] = Number(v.intValue);
-                }
                 collected.push({
                   traceId: String(s["traceId"]),
                   spanId: String(s["spanId"]),
                   parentSpanId: s["parentSpanId"] ? String(s["parentSpanId"]) : undefined,
                   name: String(s["name"]),
-                  attributes: attrs,
+                  attributes: decodeAttrs(s["attributes"] as RawAttr[] | undefined),
+                  resource: decodeAttrs(rs.resource?.attributes),
                 });
               }
             }
@@ -146,7 +156,7 @@ afterAll(async () => {
   await db.execute(sql`truncate table model_providers restart identity cascade`);
 });
 
-describe("Langfuse OTLP 导出", () => {
+describe("OTLP 导出", () => {
   it("收集夹具收到按 run id 关联的 trace 与步骤 span", async () => {
     const collector = await startCollector();
     try {
@@ -173,6 +183,9 @@ describe("Langfuse OTLP 导出", () => {
       const runSpan = mine.find((s) => s.name === "agent_run");
       expect(runSpan).toBeDefined();
       expect(runSpan!.attributes["run.mode"]).toBe("api");
+      // 资源属性：Phoenix 按 openinference.project.name 分项目；service.name 标识来源服务
+      expect(runSpan!.resource["service.name"]).toBe("agent-base-worker");
+      expect(runSpan!.resource["openinference.project.name"]).toBe("agent-base");
 
       // 步骤 span：每个持久化步骤一条（模型调用、工具调用、工具结果、终步）
       const stepSpans = mine.filter((s) => s.name === "run_step");
@@ -182,7 +195,7 @@ describe("Langfuse OTLP 导出", () => {
       // 同一 trace 且以 run span 为父
       expect(new Set(mine.map((s) => s.traceId)).size).toBe(1);
       expect(mine.filter((s) => s !== runSpan).every((s) => s.parentSpanId === runSpan!.spanId)).toBe(true);
-      // trace.id 属性（Langfuse 按 run id 归组 trace 的约定）
+      // trace.id 属性（按 run id 归组 trace 的约定）
       expect(mine.every((s) => s.attributes["trace.id"] === runId)).toBe(true);
     } finally {
       await collector.close();
@@ -202,10 +215,26 @@ describe("Langfuse OTLP 导出", () => {
       },
     });
     if (outcome === "taken_over") throw new Error("意外被接管");
-    expect(outcome.status).toBe("succeeded"); // Langfuse 宕机不影响执行
+    expect(outcome.status).toBe("succeeded"); // trace 后端宕机不影响执行
 
     await flushTracing();
     await waitFor(() => errorSpy.mock.calls.some((c) => String(c[0]).includes("OTLP")));
     expect(errorSpy.mock.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("tracingFromEnv", () => {
+  it("读 OTLP_TRACES_ENDPOINT；user:pass 形式的 OTLP_BASIC_AUTH 转 base64", () => {
+    expect(
+      tracingFromEnv({ OTLP_TRACES_ENDPOINT: "http://phoenix:6006/v1/traces", OTLP_BASIC_AUTH: "pk:sk" }),
+    ).toEqual({
+      endpoint: "http://phoenix:6006/v1/traces",
+      basicAuth: Buffer.from("pk:sk").toString("base64"),
+    });
+  });
+
+  it("端点未设置或为空串（Compose 关闭导出的方式）即不启用", () => {
+    expect(tracingFromEnv({})).toEqual({ endpoint: undefined, basicAuth: undefined });
+    expect(tracingFromEnv({ OTLP_TRACES_ENDPOINT: "" })).toEqual({ endpoint: undefined, basicAuth: undefined });
   });
 });

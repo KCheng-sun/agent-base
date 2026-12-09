@@ -62,8 +62,8 @@
 - **Web + API：Next.js（App Router）**，API 走 Route Handlers（REST + SSE）。
 - **运行执行器：独立进程 `worker`**，从 Postgres 队列领任务。循环是长任务，不能活在 Web 请求生命周期里。
 - **数据库：Postgres 16**。配置、版本、运行、步骤、评测都在里面。**不引入 Redis**，队列用 Postgres。
-- **观测与评测：Langfuse**（自托管，OTLP 接入 + TS SDK），只负责 trace 存储、跨运行检索、成本统计和 trace UI。打分逻辑在平台内实现（见 5.7），结果同步到 Langfuse 作为 score。这样 Langfuse 可以用它的最小部署形态，不依赖它的 Python evaluator 流水线。
-- **部署：docker compose**（postgres、langfuse、web、worker）。
+- **观测与评测：Arize Phoenix**（自托管，OTLP/HTTP 接入，单容器 + 复用 Postgres），只负责 trace 存储、跨运行检索、成本统计和 trace UI。打分逻辑在平台内实现（见 5.7），结果落 Postgres，可再同步为 trace 标注。只依赖 OTLP 标准契约，后端可换。（修订 2026-12-09：原选 Langfuse v2 无 OTLP 端点，v3 需 ClickHouse/Redis/MinIO，不符合最小部署。）
+- **部署：docker compose**（postgres、phoenix、web、worker）。
 - 为什么不 Python：评测不靠 Python 生态后，Python 的优势只剩模型生态，而 AI SDK 已覆盖；两种语言对小团队是净负担。
 
 ```
@@ -139,14 +139,14 @@ loop:
 
 ### 5.6 观测
 
-- 每一步写 Postgres `steps` 表；同时经 AI SDK 的 OTel 遥测导出到 Langfuse（一次 Run = 一条 Langfuse trace）。
+- 每一步写 Postgres `steps` 表；同时经 AI SDK 的 OTel 遥测导出到 trace 后端（一次 Run = 一条 trace）。
 - 运行详情页：时间线，每步可展开看输入 / 输出 / token / 耗时 / 错误。
 - 运行列表页：成功率、平均步数、平均 token、p95 延迟。
-- 平台只存「够回放和告警」的数据；跨运行检索与成本分析交给 Langfuse。第一版不做数据清理。
+- 平台只存「够回放和告警」的数据；跨运行检索与成本分析交给 trace 后端。第一版不做数据清理。
 
 ### 5.7 评测（阶段 2）
 
-- **打分逻辑在平台内**：`score(case, output) → { score, reason }`。第一个实现是 LLM-as-Judge：judge 模型 + 可编辑评分标准 prompt，输出 JSON（1–5 分 + 理由）。后续可加精确匹配、正则、人工打分。结果写入 Postgres 并同步为 Langfuse score。
+- **打分逻辑在平台内**：`score(case, output) → { score, reason }`。第一个实现是 LLM-as-Judge：judge 模型 + 可编辑评分标准 prompt，输出 JSON（1–5 分 + 理由）。后续可加精确匹配、正则、人工打分。结果写入 Postgres（可再同步为 trace 标注）。
 - **离线**：选版本 + 用例集 → 批量运行（`mode = evaluation`，不计入生产指标）→ 打分 → 报告：均分、分布、逐用例对比上一版本。
 - **在线**：按比例抽样生产运行 → 同样打分 → 分数挂在 Run 上，指标进告警。
 - 生产运行可一键转为用例。
@@ -165,7 +165,7 @@ loop:
 
 ### 5.10 分阶段
 
-**阶段 1（闭环）**：模型供应商配置、Agent CRUD + 发布 / 回滚、tools（MCP HTTP + HTTP tool）、skills、运行策略、循环 + 步骤持久化、worker 队列、运行详情时间线、playground、Langfuse 接入、登录 + 示例 Agent、Compose。
+**阶段 1（闭环）**：模型供应商配置、Agent CRUD + 发布 / 回滚、tools（MCP HTTP + HTTP tool）、skills、运行策略、循环 + 步骤持久化、worker 队列、运行详情时间线、playground、OTLP trace 接入（Phoenix）、登录 + 示例 Agent、Compose。
 
 **阶段 2**：用例集、离线评测 + judge、在线抽样、告警规则 + 通知。
 
@@ -177,7 +177,7 @@ loop:
 
 - 具体 ORM（Drizzle / Prisma）、校验库、UI 组件库、鉴权库。
 - Postgres 队列实现（`SKIP LOCKED` 轮询或 `LISTEN / NOTIFY`）。
-- Langfuse 的具体部署方式（官方 compose 的 Lite 子集）。
+- ~~Langfuse 的具体部署方式~~ → 已定：Arize Phoenix 单容器，复用平台 Postgres（独立库）。
 - 密钥加密：AES-GCM + 环境变量主密钥即可，不要求 KMS。
 - SSE 事件格式、页面布局与交互细节。
 - 内置示例 MCP server 的具体工具。

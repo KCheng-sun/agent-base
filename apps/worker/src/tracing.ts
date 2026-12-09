@@ -1,14 +1,15 @@
 import * as otelApi from "@opentelemetry/api";
 import type { Span, SpanContext } from "@opentelemetry/api";
 import type { SpanExporter, ReadableSpan } from "@opentelemetry/sdk-trace-base";
+import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BasicTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 import type { RunStatus, RunStore, StepRecord, ToolExecutor, ToolDefinition, ToolResult } from "@agent-base/core";
 import type { Telemetry } from "ai";
 
 /**
- * 运行追踪（design D8）：OTLP/JSON 发往 Langfuse 自托管端点（Basic Auth = 公钥/私钥）。
- * `trace.id` = run id（Langfuse 归组 trace 的约定）；导出失败只记日志，
+ * 运行追踪（design D8）：OTLP/JSON 发往任意标准 OTLP/HTTP 后端（自托管默认 Arize Phoenix）。
+ * `trace.id` = run id（按运行归组 trace 的约定）；导出失败只记日志，
  * `run_steps` 才是事实来源。未配置端点时全部为直通透传，零开销。
  */
 
@@ -49,12 +50,20 @@ class OtlpJsonHttpExporter implements SpanExporter {
 }
 
 export interface InstallTracingOptions {
-  /** Langfuse OTLP 端点，如 http://langfuse:3000/api/public/otel/v1/traces；缺省 = 不启用。 */
+  /** OTLP/HTTP traces 端点，如 http://phoenix:6006/v1/traces；缺省或空串 = 不启用。 */
   endpoint?: string;
-  /** Basic Auth 值（base64(公钥:私钥)）。 */
+  /** Authorization 的 Basic 值（base64(user:pass)）；后端无认证则省略。 */
   basicAuth?: string;
   /** 测试用：缩短 BatchSpanProcessor 的导出间隔。 */
   scheduledDelayMillis?: number;
+}
+
+/** 从环境变量读导出配置：`OTLP_TRACES_ENDPOINT`（完整 traces URL）+ 可选 `OTLP_BASIC_AUTH`（user:pass）。 */
+export function tracingFromEnv(env: NodeJS.ProcessEnv): InstallTracingOptions {
+  return {
+    endpoint: env.OTLP_TRACES_ENDPOINT || undefined,
+    basicAuth: env.OTLP_BASIC_AUTH ? Buffer.from(env.OTLP_BASIC_AUTH).toString("base64") : undefined,
+  };
 }
 
 export function installTracing(opts: InstallTracingOptions): void {
@@ -65,6 +74,8 @@ export function installTracing(opts: InstallTracingOptions): void {
     opts.basicAuth ? { authorization: `Basic ${opts.basicAuth}` } : {},
   );
   const provider = new BasicTracerProvider({
+    // service.name 标识来源；Phoenix 按 openinference.project.name 归入项目（缺省落 default）
+    resource: resourceFromAttributes({ "service.name": "agent-base-worker", "openinference.project.name": "agent-base" }),
     spanProcessors: [new BatchSpanProcessor(exporter, { scheduledDelayMillis: opts.scheduledDelayMillis ?? 5000 })],
   });
   current = { provider, tracer: provider.getTracer("agent-base.worker") };
@@ -101,7 +112,7 @@ function childSpan(name: string, runId: string, parent: SpanContext | null, attr
 
 export type SpanContextLike = SpanContext | null;
 
-/** 运行整体 span：结束后以 run.id 落 Langfuse trace。父 span context 供步骤/工具 span 挂靠。 */
+/** 运行整体 span：带 run.id 属性，作为其余 span 的父。父 span context 供步骤/工具 span 挂靠。 */
 export async function withRunSpan<T>(
   attrs: { runId: string; mode: string; agentName?: string },
   fn: (parent: SpanContextLike) => Promise<T>,

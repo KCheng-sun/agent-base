@@ -2,7 +2,7 @@ import { claimRuns, createDb, heartbeatRun, reclaimStaleRuns } from "@agent-base
 import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
 import { buildRunToolExecutor } from "./executors";
 import { processClaimedRun, type ClaimedRunHandle } from "./runner";
-import { installTracing, modelCallTelemetry, shutdownTracing, tracingEnabled } from "./tracing";
+import { installTracing, modelCallTelemetry, shutdownTracing, tracingEnabled, tracingFromEnv } from "./tracing";
 import { startRunEventServer } from "./stream";
 
 /**
@@ -29,14 +29,8 @@ const eventsServer = startRunEventServer({
   port: EVENTS_PORT,
 });
 
-// Langfuse 导出（D8）：端点未配置则全链路直通
-installTracing({
-  endpoint: process.env.LANGFUSE_OTLP_ENDPOINT,
-  basicAuth:
-    process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY
-      ? Buffer.from(`${process.env.LANGFUSE_PUBLIC_KEY}:${process.env.LANGFUSE_SECRET_KEY}`).toString("base64")
-      : undefined,
-});
+// OTLP 导出（D8）：端点未配置则全链路直通
+installTracing(tracingFromEnv(process.env));
 const modelClient = new AiSdkModelClient();
 
 let active: ClaimedRunHandle[] = [];

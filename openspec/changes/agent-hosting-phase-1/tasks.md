@@ -86,7 +86,7 @@
 
 - [x] 13.1 生产 Compose：postgres、langfuse、web、worker，健康检查与依赖顺序，`.env.example` 列全变量；验证 `docker compose config` 通过，缺 `MASTER_KEY` 启动时 web / worker 退出并打印明确提示，数据库未就绪时 web / worker 不启动
 - [x] 13.2 种子数据：示例 MCP 工具源（含"发送通知"sensitive）与挂载它的示例智能体草稿，以"不存在同名"为幂等条件；验证集成测试：空库种入成功，再跑一次数量不变
-- [ ] 13.3 README：`compose up` → 创建管理员 → 配模型供应商 → 发布示例 → 用 API key 发起运行的最短路径；验证 e2e 按文档步骤走通
+- [x] 13.3 README：`compose up` → 创建管理员 → 配模型供应商 → 发布示例 → 用 API key 发起运行的最短路径；验证 e2e 按文档步骤走通
 
 ## 14. 端到端集成检查
 

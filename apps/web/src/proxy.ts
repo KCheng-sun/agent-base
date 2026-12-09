@@ -8,7 +8,7 @@ export default function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const isPublic =
     PUBLIC_PATHS.has(pathname) ||
-    pathname.startsWith("/api/v1/") || // 外部接口用 Agent API key 鉴权
+    pathname.startsWith("/v1/") || // 外部接口用 Agent API key 鉴权，不依赖会话
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico";
   if (isPublic) return NextResponse.next();

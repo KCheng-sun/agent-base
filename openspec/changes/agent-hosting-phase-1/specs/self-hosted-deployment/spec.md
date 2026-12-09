@@ -18,7 +18,7 @@
 - **THEN** web 与 worker 不启动，待数据库就绪后自动启动
 
 ### Requirement: 环境变量配置
-数据库连接、Langfuse 地址与密钥、密钥加密主密钥等 SHALL 通过环境变量配置；主密钥未设置时 web 与 worker MUST 拒绝启动并给出明确提示。
+数据库连接、OTLP 导出端点与认证、密钥加密主密钥等 SHALL 通过环境变量配置；主密钥未设置时 web 与 worker MUST 拒绝启动并给出明确提示。
 
 #### Scenario: 缺少主密钥
 - **WHEN** 启动时未提供密钥加密主密钥
@@ -47,4 +47,4 @@
 
 #### Scenario: 内网部署
 - **WHEN** 在只能访问内网模型服务的环境部署
-- **THEN** 平台全部功能可用，trace 可在本地 Langfuse 查看
+- **THEN** 平台全部功能可用，trace 可在本地 Phoenix 查看

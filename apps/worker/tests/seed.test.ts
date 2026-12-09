@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createDb, migrate } from "@agent-base/db";
-import { tool_sources, agents, tools, model_providers, agent_tools } from "@agent-base/db/schema";
+import { agent_tools, agents, createDb, migrate, model_providers, seedExampleData, tool_sources, tools } from "@agent-base/db";
 import { eq } from "drizzle-orm";
 import { TEST_DATABASE_URL } from "./setup";
-import { seedExampleData } from "../src/seed";
 
 const MIGRATIONS_DIR = new URL("../../../packages/db/migrations", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const db = createDb(TEST_DATABASE_URL);

@@ -4,7 +4,7 @@
 
 全新仓库，无存量代码。动机与范围见 `proposal.md`；已批准的总体设计见 `docs/superpowers/specs/2026-12-08-agent-hosting-platform-design.md`（下称「总设计」），本文件只写总设计 §5 没有定到的实现级决定。
 
-已定且不再讨论的约束：TypeScript pnpm monorepo；`apps/web`（Next.js 页面 + Route Handlers）、`apps/worker`、`packages/core`、`packages/db`；模型层 Vercel AI SDK；Postgres 16 是唯一持久层与队列；Langfuse 自托管只做 trace 存储与展示；无 Redis。目标环境单机 Compose，几十个智能体、每日数百到数千次运行。
+已定且不再讨论的约束：TypeScript pnpm monorepo；`apps/web`（Next.js 页面 + Route Handlers）、`apps/worker`、`packages/core`、`packages/db`；模型层 Vercel AI SDK；Postgres 16 是唯一持久层与队列；自托管 trace 后端（Arize Phoenix）只做 trace 存储与展示；无 Redis。目标环境单机 Compose，几十个智能体、每日数百到数千次运行。
 
 ## Goals / Non-Goals
 
@@ -76,11 +76,12 @@ worker 每秒轮询一次 `status = queued` 的运行，用 `FOR UPDATE SKIP LOC
 - Agent API key：生成 32 字节随机串，只在创建 / 重置时显示一次；库存 SHA-256 哈希，校验用常量时间比较。
 - 备选：KMS / Vault——单机自托管不需要。
 
-### D8. Langfuse 导出走 OpenTelemetry
+### D8. 导出走 OpenTelemetry，后端用 Arize Phoenix
 
-用 AI SDK 自带的 OTel 遥测产出模型调用 span，工具调用与运行整体各加自定义 span；OTLP exporter 以 BatchSpanProcessor 发往 Langfuse 的 OTLP 端点（Basic Auth = Langfuse 公钥 / 私钥）。导出失败只记日志，`run_steps` 才是平台的事实来源。
+用 AI SDK 自带的 OTel 遥测产出模型调用 span，工具调用与运行整体各加自定义 span；OTLP/JSON exporter 以 BatchSpanProcessor 发往标准 OTLP/HTTP traces 端点（`OTLP_TRACES_ENDPOINT`，可选 `OTLP_BASIC_AUTH`）。自托管默认后端为 Arize Phoenix，资源属性 `openinference.project.name=agent-base` 决定归属项目。导出失败只记日志，`run_steps` 才是平台的事实来源。
 
-- 备选：Langfuse TS SDK 直接写入——两条路径、两套语义；OTel 是稳定契约，换后端不改代码。
+- 备选：后端专属 SDK 直接写入——两条路径、两套语义；OTel 是稳定契约，换后端不改代码。
+- 修订（2026-12-09）：原定 Langfuse v2 不提供 OTLP 端点（v3 才有，且需 ClickHouse / Redis / MinIO）；按「只依赖 OTLP、最小部署」换为 Phoenix（单容器，复用平台 Postgres）。
 
 ### D9. 鉴权
 
@@ -102,7 +103,7 @@ worker 每秒轮询一次 `status = queued` 的运行，用 `FOR UPDATE SKIP LOC
 - [AI SDK 版本变动] → D6 薄边界 + 锁定版本；升级只改一个实现类及其测试。
 - [陈旧回收误伤慢 worker] → 心跳 5s、阈值 60s，且用 `claim_token` 条件更新让被接管的 worker 自行退出，不会出现两个写入者。
 - [SSE 在 worker 崩溃时断流] → 客户端自动重连；web 对非 running 状态走回放。第一版不做跨 worker 无缝迁移。
-- [Langfuse 版本漂移] → 只依赖 OTLP；Langfuse 升级是镜像版本号变更。
+- [trace 后端版本漂移] → 只依赖 OTLP 标准；后端升级是镜像版本号变更。
 - [Windows 开发机与 Linux 容器的路径 / 换行差异] → `.gitattributes` 统一 LF；集成测试一律走 Docker。
 - [范围蔓延到评测 / 告警] → Non-Goals 与 proposal 明确排除；`mode` 与步骤记录已为其预留。
 
@@ -117,5 +118,5 @@ worker 每秒轮询一次 `status = queued` 的运行，用 `FOR UPDATE SKIP LOC
 
 - ORM（Drizzle vs Prisma）、UI 组件库、密码哈希 / 会话库——建造者在任务 1 中选定，不影响 specs 与任务拆分。
 - 内置示例 MCP server 的具体工具（建议：时间查询、echo、一个标 sensitive 的"发送通知"）。
-- Langfuse 的具体 Compose 形态与版本（总设计要求最小部署）。
+- ~~Langfuse 的具体 Compose 形态与版本~~ → 已定：Arize Phoenix 单容器，复用平台 Postgres（独立库）。
 - 队列轮询是否加 `LISTEN/NOTIFY` 唤醒——视 1s 延迟是否可接受而定。

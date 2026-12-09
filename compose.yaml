@@ -19,24 +19,22 @@ services:
       timeout: 3s
       retries: 30
 
-  # Langfuse v2（自托管，仅 trace；失败只记日志不影响运行 D8）
-  langfuse:
-    image: langfuse/langfuse:2
+  # Arize Phoenix：trace 后端（OTLP/HTTP 原生，LLM 感知的 trace UI；无需登录，故只绑本机端口）
+  phoenix:
+    image: arizephoenix/phoenix:latest
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/langfuse
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?请在 .env 设置 NEXTAUTH_SECRET}
-      SALT: ${LANGFUSE_SALT:?请在 .env 设置 LANGFUSE_SALT}
-      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL:-http://localhost:${LANGFUSE_PORT:-3001}}
-      NEXT_TELEMETRY_DISABLED: "1"
+      # 复用平台 Postgres 实例、独立 phoenix 库（首次启动自动建表）
+      PHOENIX_SQL_DATABASE_URL: postgres://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/phoenix
     ports:
-      - "${LANGFUSE_PORT:-3001}:3000"
+      - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/public/health"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:6006/healthz')\""]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 60
 
   # 一次性迁移：advisory lock 下按序应用，失败（非 0 退出）阻止 web/worker 启动
@@ -112,10 +110,9 @@ services:
       # 内部 SSE 事件服务器（web 代理与健康检查）
       WORKER_EVENTS_PORT: "9200"
       WORKER_INTERNAL_TOKEN: ${WORKER_INTERNAL_TOKEN:?请在 .env 设置 WORKER_INTERNAL_TOKEN}
-      # Langfuse trace 导出（未配置则不启用；导出失败只记日志）
-      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-}
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      # OTLP trace 导出 → Phoenix（默认开启；.env 设 OTLP_TRACES_ENDPOINT= 空串即关闭；失败只记日志）
+      OTLP_TRACES_ENDPOINT: ${OTLP_TRACES_ENDPOINT-http://phoenix:6006/v1/traces}
+      OTLP_BASIC_AUTH: ${OTLP_BASIC_AUTH:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null --header=\"x-internal-token: $${WORKER_INTERNAL_TOKEN}\" http://localhost:9200/internal/health"]
@@ -132,6 +129,21 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/mcp"]
       interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # 桩模型（仅 e2e profile：docker compose --profile e2e up）
+  stub-model:
+    build:
+      context: packages/stub-model
+      dockerfile: Dockerfile
+    profiles: ["e2e"]
+    ports:
+      - "${STUB_MODEL_PORT:-9102}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/v1/models"]
+      interval: 2s
       timeout: 3s
       retries: 60
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-每次运行的每一步都可回看：步骤、token 与耗时、错误；运行列表给出聚合指标；trace 同步导出到自托管 Langfuse 供跨运行检索与成本统计。
+每次运行的每一步都可回看：步骤、token 与耗时、错误；运行列表给出聚合指标；trace 同步导出到自托管 trace 后端（Arize Phoenix）供跨运行检索与成本统计。
 
 ## ADDED Requirements
 
@@ -34,15 +34,15 @@
 - **WHEN** 用户打开一个因超时失败的运行
 - **THEN** 详情显示状态 failed 与原因 timeout
 
-### Requirement: Langfuse 导出
-系统 SHALL 把每次运行作为一条 trace 导出到自托管 Langfuse，包含每一步的 span 与 token 用量；Langfuse 不可用时 MUST NOT 影响运行执行。
+### Requirement: OTLP trace 导出
+系统 SHALL 把每次运行作为一条 trace 经 OTLP/HTTP 导出到端点 `OTLP_TRACES_ENDPOINT`（自托管默认 Arize Phoenix），包含每一步的 span 与 token 用量，并以资源属性标明 `service.name` 与 `openinference.project.name`；端点未配置或后端不可用时 MUST NOT 影响运行执行。
 
-#### Scenario: Langfuse 正常
-- **WHEN** 一次运行完成且 Langfuse 可用
-- **THEN** Langfuse 中可按 run id 检索到该 trace 及其步骤 span
+#### Scenario: 导出正常
+- **WHEN** 一次运行完成且 trace 后端可用
+- **THEN** 后端中可按 run id 检索到该 trace 及其步骤 span
 
-#### Scenario: Langfuse 不可用
-- **WHEN** Langfuse 宕机期间执行一次运行
+#### Scenario: 后端不可用
+- **WHEN** trace 后端宕机期间执行一次运行
 - **THEN** 运行正常完成，平台日志记录导出失败
 
 ### Requirement: 运行检索

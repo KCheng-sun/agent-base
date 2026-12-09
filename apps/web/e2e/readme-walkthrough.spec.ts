@@ -4,10 +4,9 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
-import { createDb } from "@agent-base/db";
+import { createDb, seedExampleData } from "@agent-base/db";
 import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
-import { seedExampleData } from "../../../apps/worker/src/seed";
 import { loadDotEnv } from "./env";
 
 loadDotEnv();

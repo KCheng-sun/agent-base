@@ -1,0 +1,15 @@
+.git
+node_modules
+**/node_modules
+.next
+**/.next
+test-results
+**/test-results
+.superpowers
+.env
+*.log
+pgdata
+.worktrees
+openspec
+docs
+deploy/postgres

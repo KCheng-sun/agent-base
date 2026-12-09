@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import type { Db } from "@agent-base/db";
-import { agent_tools, agents, model_providers, tool_sources, tools } from "@agent-base/db/schema";
+import type { Db } from "./client";
+import { agent_tools, agents, model_providers, tool_sources, tools } from "./schema";
 import { cipherFromEnv, runPolicySchema } from "@agent-base/core";
 
 export interface SeedOptions {

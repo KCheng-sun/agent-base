@@ -20,8 +20,8 @@
 - **人工介入暂停点**：`sensitive` 工具调用前进入 `waiting_approval`，worker 释放任务；提供最小批准 / 拒绝接口与运行详情页按钮，使运行不被卡死。审批收件箱、改参数、超时策略、通知留给阶段 3。
 - **运行执行器**：独立 worker 进程，Postgres 队列，可配置并发，能重新领回 `waiting_approval` 的运行并从中断处继续。
 - **调用入口**：外部 `POST /v1/agents/{id}/runs`（异步）+ `GET /v1/runs/{id}` + SSE 事件流（步骤事件 + 文本增量）；Playground 以草稿或任一版本对话调试，多轮会话。
-- **运行记录与观测**：每步写 Postgres，经 OTel 导出到自托管 Langfuse；运行列表指标（成功率、平均步数、平均 token、p95 延迟）与运行详情时间线；只有 `mode = api` 计入指标。
-- **自托管部署**：一份 Compose 起 postgres、langfuse、web、worker；首次启动种入一个内置示例 MCP server 与一个挂载它的示例 Agent。
+- **运行记录与观测**：每步写 Postgres，经 OTel 导出到自托管 trace 后端（Arize Phoenix）；运行列表指标（成功率、平均步数、平均 token、p95 延迟）与运行详情时间线；只有 `mode = api` 计入指标。
+- **自托管部署**：一份 Compose 起 postgres、phoenix、web、worker；首次启动种入一个内置示例 MCP server 与一个挂载它的示例 Agent。
 
 ## Capabilities
 
@@ -34,7 +34,7 @@
 - `agents`：Agent 配置的草稿、发布、不可变版本快照、生产指针与回滚、API key 签发。
 - `agent-runtime`：运行循环、运行策略强制执行、逐步持久化、错误处理、上下文截断、Postgres 队列与 worker 并发、`mode` 标记。
 - `run-approvals`：敏感工具调用前的暂停、最小批准 / 拒绝、拒绝后的运行终态。
-- `run-tracing`：步骤记录、运行列表指标、运行详情时间线、Langfuse 导出、`mode` 过滤。
+- `run-tracing`：步骤记录、运行列表指标、运行详情时间线、OTLP trace 导出、`mode` 过滤。
 - `run-invocation`：外部异步运行 API、SSE 事件流（步骤 + 文本增量）、Playground 对话与会话。
 - `self-hosted-deployment`：Compose 一键起全、健康检查、首启种子数据（示例 MCP server + 示例 Agent）。
 
@@ -46,6 +46,6 @@
 
 - **代码**：全新 monorepo；无存量调用方。
 - **对外契约**：新增 `/v1/agents/{id}/runs`、`/v1/runs/{id}`、`/v1/runs/{id}/events`，以 Agent API key 鉴权；阶段 2、3 只会在其上追加。
-- **依赖**：Next.js、Vercel AI SDK（模型层，含 OTel 遥测）、MCP TS SDK、Postgres 驱动 + ORM、Langfuse（自托管，OTLP 接入）。不引入 Redis、消息队列、Kubernetes。
+- **依赖**：Next.js、Vercel AI SDK（模型层，含 OTel 遥测）、MCP TS SDK、Postgres 驱动 + ORM、Arize Phoenix（自托管，OTLP 接入）。不引入 Redis、消息队列、Kubernetes。
 - **运行环境**：Docker Compose；目标为单组织、几十个 Agent、每日数百到数千次运行的单机部署。
 - **后续 change 的接口预留**：阶段 1 不实现评测 / 告警 / 审批收件箱，但 `Run.mode`、步骤记录、暂停点与持久化是其地基，阶段 2、3 不应需要重写循环。
