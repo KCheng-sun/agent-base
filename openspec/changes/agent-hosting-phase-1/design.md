@@ -78,7 +78,7 @@ worker 每秒轮询一次 `status = queued` 的运行，用 `FOR UPDATE SKIP LOC
 
 ### D8. 导出走 OpenTelemetry，后端用 Arize Phoenix
 
-用 AI SDK 自带的 OTel 遥测产出模型调用 span，工具调用与运行整体各加自定义 span；OTLP/JSON exporter 以 BatchSpanProcessor 发往标准 OTLP/HTTP traces 端点（`OTLP_TRACES_ENDPOINT`，可选 `OTLP_BASIC_AUTH`）。自托管默认后端为 Arize Phoenix，资源属性 `openinference.project.name=agent-base` 决定归属项目。导出失败只记日志，`run_steps` 才是平台的事实来源。
+每次运行一条 trace（trace id = run id 去连字符，审批后再次领取也归入同一条）：运行整体 `agent_run` 为根，步骤 `run_step` / `run_terminal`、工具执行 `tool_execution` 与模型调用 `ai.model_call` 都挂在它下面（模型调用由 AI SDK telemetry 事件驱动，显式传 parent；trace id 经 `IdGenerator` 钩子指定——经 context 塞 SpanContext 会被 SDK 当成父节点）。各 span 标注 OpenInference 约定的 `openinference.span.kind`（AGENT / CHAIN / TOOL / LLM），模型调用另带 `llm.model_name` 与 `llm.token_count.*`，Phoenix 据此做分类与 token 统计。OTLP/HTTP protobuf exporter（Phoenix 只收 protobuf，JSON 返回 415）以 BatchSpanProcessor 发往标准 OTLP traces 端点（`OTLP_TRACES_ENDPOINT`，可选 `OTLP_BASIC_AUTH`）。自托管默认后端为 Arize Phoenix（固定版本 `version-22.2.0`；镜像无 shell，健康检查用自带 python；绑定非回环地址时默认开鉴权，因端口只发布到宿主机回环故显式 `PHOENIX_ENABLE_AUTH=false`），资源属性 `openinference.project.name=agent-base` 决定归属项目。导出失败只记日志，`run_steps` 才是平台的事实来源。
 
 - 备选：后端专属 SDK 直接写入——两条路径、两套语义；OTel 是稳定契约，换后端不改代码。
 - 修订（2026-12-09）：原定 Langfuse v2 不提供 OTLP 端点（v3 才有，且需 ClickHouse / Redis / MinIO）；按「只依赖 OTLP、最小部署」换为 Phoenix（单容器，复用平台 Postgres）。

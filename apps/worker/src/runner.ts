@@ -113,7 +113,7 @@ async function resolveRun(
 
 /** 模型客户端与工具执行器的装配工厂：生产 index.ts 装真实实现，测试装 Fake。 */
 export interface RunnerDeps {
-  createModelClient(config: AgentVersionConfig, info: { runId: string; mode: string }): ModelClient;
+  createModelClient(config: AgentVersionConfig, info: { runId: string; mode: string; parent: SpanContextLike | null }): ModelClient;
   createToolExecutor(config: AgentVersionConfig): Promise<ToolExecutor>;
 }
 
@@ -133,10 +133,11 @@ export async function processClaimedRun({
   const store = new PostgresRunStore(db, run.id, run.claimToken);
   try {
     const { config, assembly } = await resolveRun(db, run.id, cipher);
-    const modelClient = deps.createModelClient(config, { runId: run.id, mode: assembly.mode });
     const toolExecutor = await deps.createToolExecutor(config);
     const outcome = await withRunSpan({ runId: run.id, mode: assembly.mode }, async (parent: SpanContextLike | null) =>
       runAgentLoop({
+        // 在 run span 内创建：模型调用 span 才能挂到这棵树上（同一 trace）
+        modelClient: deps.createModelClient(config, { runId: run.id, mode: assembly.mode, parent }),
         model: assembly.model,
         fallbackModel: assembly.fallbackModel,
         systemPrompt: assembly.systemPrompt,
@@ -146,7 +147,6 @@ export async function processClaimedRun({
         policy: assembly.policy,
         contextWindow: assembly.contextWindow,
         approvedToolCallIds: assembly.approvedToolCallIds,
-        modelClient,
         toolExecutor: wrapToolExecutorForTracing(toolExecutor, run.id, parent),
         store: wrapRunStoreForTracing(store, run.id, parent),
       }),

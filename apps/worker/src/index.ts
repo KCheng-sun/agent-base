@@ -48,7 +48,7 @@ async function executeOne(run: ClaimedRunHandle) {
         // 模型 span 只在 tracing 启用时经 AI SDK telemetry integration 桥接到 OTLP
         createModelClient: (_config, info) =>
           tracingEnabled()
-            ? new AiSdkModelClient({ telemetry: { functionId: "agent-model", integrations: [modelCallTelemetry(info.runId)] } })
+            ? new AiSdkModelClient({ telemetry: { functionId: "agent-model", integrations: [modelCallTelemetry(info.runId, info.parent)] } })
             : modelClient,
         createToolExecutor: (config) => buildRunToolExecutor(db, config, cipher),
       },

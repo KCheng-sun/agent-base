@@ -35,11 +35,15 @@
 - **THEN** 详情显示状态 failed 与原因 timeout
 
 ### Requirement: OTLP trace 导出
-系统 SHALL 把每次运行作为一条 trace 经 OTLP/HTTP 导出到端点 `OTLP_TRACES_ENDPOINT`（自托管默认 Arize Phoenix），包含每一步的 span 与 token 用量，并以资源属性标明 `service.name` 与 `openinference.project.name`；端点未配置或后端不可用时 MUST NOT 影响运行执行。
+系统 SHALL 把每次运行作为一条 trace（trace id = run id 去掉连字符）经标准 OTLP/HTTP（protobuf）导出到端点 `OTLP_TRACES_ENDPOINT`（自托管默认 Arize Phoenix），包含每一步的 span 与 token 用量，并以资源属性标明 `service.name` 与 `openinference.project.name`。运行整体、步骤、工具执行与模型调用 span MUST 标注 OpenInference 的 `openinference.span.kind`，模型调用 span MUST 带模型名与 prompt / completion / total token 数；端点未配置或后端不可用时 MUST NOT 影响运行执行。
 
 #### Scenario: 导出正常
 - **WHEN** 一次运行完成且 trace 后端可用
-- **THEN** 后端中可按 run id 检索到该 trace 及其步骤 span
+- **THEN** 后端中可按 run id 检索到该 trace，模型调用、工具执行与步骤 span 都挂在运行 span 下
+
+#### Scenario: 审批前后属于同一条 trace
+- **WHEN** 运行因敏感工具等待审批，审批通过后 worker 再次领取并执行完成
+- **THEN** 审批前后产生的 span 属于同一条 trace
 
 #### Scenario: 后端不可用
 - **WHEN** trace 后端宕机期间执行一次运行

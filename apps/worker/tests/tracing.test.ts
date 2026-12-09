@@ -7,7 +7,7 @@ import { claimRuns, createDb, migrate } from "@agent-base/db";
 import { createCipher } from "@agent-base/core";
 import { TEST_DATABASE_URL } from "./setup";
 import { processClaimedRun } from "../src/runner";
-import { flushTracing, installTracing, shutdownTracing, tracingFromEnv } from "../src/tracing";
+import { flushTracing, installTracing, modelCallTelemetry, shutdownTracing, tracingFromEnv, withRunSpan, type SpanContextLike } from "../src/tracing";
 import { FakeModelClient, FakeToolExecutor, toolCall, turn } from "../../../packages/core/tests/fixtures.ts";
 
 const MIGRATIONS_DIR = new URL("../../../packages/db/migrations", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -15,7 +15,6 @@ const db = createDb(TEST_DATABASE_URL);
 const cipher = createCipher("dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=");
 
 type Attrs = Record<string, string | number | boolean>;
-type RawAttr = { key: string; value?: { stringValue?: string; intValue?: string | number } };
 
 interface OtelSpan {
   traceId: string;
@@ -26,39 +25,113 @@ interface OtelSpan {
   resource: Attrs;
 }
 
-/** OTLP/JSON 属性列表 → 扁平对象（span 与 resource 共用）。 */
-function decodeAttrs(list: RawAttr[] | undefined): Attrs {
+// ---- 极简 protobuf 读取（仅测试夹具用）：按字段号取 length-delimited 值与 varint ----
+function readVarint(buf: Buffer, pos: number): [number, number] {
+  let v = 0;
+  let shift = 0;
+  for (;;) {
+    const b = buf[pos++]!;
+    v += (b & 0x7f) * 2 ** shift;
+    if (!(b & 0x80)) return [v, pos];
+    shift += 7;
+  }
+}
+
+/** 产出 [字段号, 线型, 值]；线型 0 = varint(number)，2 = bytes。 */
+function* readFields(buf: Buffer): Generator<[number, number, number | Buffer]> {
+  let pos = 0;
+  while (pos < buf.length) {
+    const [tag, p1] = readVarint(buf, pos);
+    const no = Math.floor(tag / 8);
+    const wire = tag % 8;
+    if (wire === 0) {
+      const [v, p2] = readVarint(buf, p1);
+      pos = p2;
+      yield [no, wire, v];
+    } else if (wire === 2) {
+      const [len, p2] = readVarint(buf, p1);
+      yield [no, wire, buf.subarray(p2, p2 + len)];
+      pos = p2 + len;
+    } else if (wire === 1) {
+      yield [no, wire, buf.subarray(p1, p1 + 8)];
+      pos = p1 + 8;
+    } else if (wire === 5) {
+      yield [no, wire, buf.subarray(p1, p1 + 4)];
+      pos = p1 + 4;
+    } else {
+      throw new Error(`不支持的 protobuf 线型 ${wire}`);
+    }
+  }
+}
+
+function take(buf: Buffer, field: number): Buffer[] {
+  const out: Buffer[] = [];
+  for (const [no, , v] of readFields(buf)) if (no === field) out.push(v as Buffer);
+  return out;
+}
+
+function first(buf: Buffer | undefined, field: number): Buffer | undefined {
+  return buf ? take(buf, field)[0] : undefined;
+}
+
+function hexOrUndefined(id: Buffer | undefined): string | undefined {
+  return id && id.length ? id.toString("hex") : undefined;
+}
+
+/** OTLP KeyValue 列表 → 扁平属性（stringValue / intValue / boolValue）。 */
+function readAttrs(keyValues: Buffer[]): Attrs {
   const attrs: Attrs = {};
-  for (const a of list ?? []) {
-    const v = a.value;
-    if (v?.stringValue !== undefined) attrs[a.key] = v.stringValue;
-    else if (v?.intValue !== undefined) attrs[a.key] = Number(v.intValue);
+  for (const kv of keyValues) {
+    const key = first(kv, 1)?.toString("utf8");
+    const any = first(kv, 2);
+    if (!key || !any) continue;
+    // common.proto AnyValue：string=1, bool=2, int64=3, double=4
+    for (const [no, , v] of readFields(any)) {
+      if (no === 1) attrs[key] = (v as Buffer).toString("utf8");
+      else if (no === 2) attrs[key] = v !== 0;
+      else if (no === 3) attrs[key] = v as number;
+      else if (no === 4) attrs[key] = (v as Buffer).readDoubleLE(0);
+    }
   }
   return attrs;
 }
 
-/** OTLP/JSON 收集夹具：接收 /v1/traces POST 并解出 span。 */
-function startCollector(): Promise<{ server: Server; port: number; spans: () => OtelSpan[]; close: () => Promise<void> }> {
+/** OTLP/protobuf 收集夹具：只接受 application/x-protobuf（标准 OTLP/HTTP；Phoenix 等后端同款），解出 span。 */
+function startCollector(): Promise<{
+  server: Server;
+  port: number;
+  spans: () => OtelSpan[];
+  rejectedContentTypes: () => string[];
+  close: () => Promise<void>;
+}> {
   const collected: OtelSpan[] = [];
+  const rejected: string[] = [];
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
+        const type = String(req.headers["content-type"] ?? "");
+        if (!type.startsWith("application/x-protobuf")) {
+          rejected.push(type);
+          res.writeHead(415);
+          res.end();
+          return;
+        }
         try {
-          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            resourceSpans?: Array<{ resource?: { attributes?: RawAttr[] }; scopeSpans?: Array<{ spans?: Array<Record<string, unknown>> }> }>;
-          };
-          for (const rs of body.resourceSpans ?? []) {
-            for (const ss of rs.scopeSpans ?? []) {
-              for (const s of ss.spans ?? []) {
+          const body = Buffer.concat(chunks);
+          // TraceServiceRequest.resource_spans=1 → ResourceSpans.resource=1, scope_spans=2 → ScopeSpans.spans=2
+          for (const rs of take(body, 1)) {
+            const resource = readAttrs(take(first(rs, 1) ?? Buffer.alloc(0), 1));
+            for (const ss of take(rs, 2)) {
+              for (const sp of take(ss, 2)) {
                 collected.push({
-                  traceId: String(s["traceId"]),
-                  spanId: String(s["spanId"]),
-                  parentSpanId: s["parentSpanId"] ? String(s["parentSpanId"]) : undefined,
-                  name: String(s["name"]),
-                  attributes: decodeAttrs(s["attributes"] as RawAttr[] | undefined),
-                  resource: decodeAttrs(rs.resource?.attributes),
+                  traceId: hexOrUndefined(first(sp, 1))!,
+                  spanId: hexOrUndefined(first(sp, 2))!,
+                  parentSpanId: hexOrUndefined(first(sp, 4)),
+                  name: (first(sp, 5) ?? Buffer.alloc(0)).toString("utf8"),
+                  attributes: readAttrs(take(sp, 9)),
+                  resource,
                 });
               }
             }
@@ -66,7 +139,7 @@ function startCollector(): Promise<{ server: Server; port: number; spans: () => 
           res.writeHead(200);
           res.end();
         } catch (e) {
-          console.error("collector parse failed:", (e as Error).message, "body head:", Buffer.concat(chunks).subarray(0, 120).toString("utf8"));
+          console.error("collector parse failed:", (e as Error).message);
           res.writeHead(500);
           res.end();
         }
@@ -78,6 +151,7 @@ function startCollector(): Promise<{ server: Server; port: number; spans: () => 
         server,
         port,
         spans: () => collected,
+        rejectedContentTypes: () => rejected,
         close: () => new Promise((r) => server.close(() => r())),
       });
     });
@@ -162,15 +236,18 @@ describe("OTLP 导出", () => {
     try {
       installTracing({ endpoint: `http://127.0.0.1:${collector.port}/v1/traces`, scheduledDelayMillis: 50 });
       const { runId, claimToken } = await seedAndClaim();
+      let modelParent: SpanContextLike | null | undefined;
       const outcome = await processClaimedRun({
         db,
         run: { id: runId, workerId: "w-trace", claimToken },
         deps: {
-          createModelClient: () =>
-            new FakeModelClient([
+          createModelClient: (_config, info) => {
+            modelParent = info.parent;
+            return new FakeModelClient([
               turn({ toolCalls: [toolCall("refund_api", {})], finishReason: "tool_calls" }),
               turn({ content: "退款已完成。" }),
-            ]),
+            ]);
+          },
           createToolExecutor: async () => new FakeToolExecutor([{ result: { ok: true, content: "退款成功" } }]),
         },
       });
@@ -178,10 +255,13 @@ describe("OTLP 导出", () => {
       expect(outcome.status).toBe("succeeded");
 
       await flushTracing();
-      await waitFor(() => collector.spans().length >= 6);
+      await waitFor(() => collector.spans().length >= 6 || collector.rejectedContentTypes().length > 0);
+      // 标准 OTLP/HTTP：必须是 protobuf，否则 Phoenix 等后端返回 415
+      expect(collector.rejectedContentTypes()).toEqual([]);
       const mine = collector.spans().filter((s) => s.attributes["run.id"] === runId);
       const runSpan = mine.find((s) => s.name === "agent_run");
       expect(runSpan).toBeDefined();
+      expect(runSpan!.parentSpanId).toBeUndefined(); // 根节点：Phoenix 列表与 trace 树都依赖它
       expect(runSpan!.attributes["run.mode"]).toBe("api");
       // 资源属性：Phoenix 按 openinference.project.name 分项目；service.name 标识来源服务
       expect(runSpan!.resource["service.name"]).toBe("agent-base-worker");
@@ -191,12 +271,66 @@ describe("OTLP 导出", () => {
       const stepSpans = mine.filter((s) => s.name === "run_step");
       expect(stepSpans.map((s) => s.attributes["step.type"])).toEqual(["model_call", "tool_call", "tool_result", "model_call", "final"]);
       expect(mine.find((s) => s.name === "tool_execution")?.attributes["tool.name"]).toBe("refund_api");
+      // OpenInference span kind：Phoenix 据此分类展示（否则全是 UNKNOWN）
+      expect(Object.fromEntries(mine.map((s) => [s.name, s.attributes["openinference.span.kind"]]))).toEqual({
+        agent_run: "AGENT",
+        run_step: "CHAIN",
+        tool_execution: "TOOL",
+        run_terminal: "CHAIN",
+      });
 
+      // 规格：每次运行一条 trace —— trace id 由 run id 派生（审批后再次领取也归入同一条 trace）
+      const hexRunId = runId.replace(/-/g, "");
+      expect(new Set(mine.map((s) => s.traceId))).toEqual(new Set([hexRunId]));
+      // 模型客户端在 run span 内创建并拿到 parent：模型调用 span 才会挂到同一棵树
+      expect(modelParent?.traceId).toBe(hexRunId);
       // 同一 trace 且以 run span 为父
-      expect(new Set(mine.map((s) => s.traceId)).size).toBe(1);
       expect(mine.filter((s) => s !== runSpan).every((s) => s.parentSpanId === runSpan!.spanId)).toBe(true);
       // trace.id 属性（按 run id 归组 trace 的约定）
       expect(mine.every((s) => s.attributes["trace.id"] === runId)).toBe(true);
+    } finally {
+      await collector.close();
+    }
+  });
+
+  it("模型调用 span：挂在 run span 下，LLM 类型 + OpenInference token 统计", async () => {
+    const collector = await startCollector();
+    try {
+      installTracing({ endpoint: `http://127.0.0.1:${collector.port}/v1/traces`, scheduledDelayMillis: 50 });
+      const runId = "0af76519-1cd4-3dd8-8448-eb211c80319c";
+      await withRunSpan({ runId, mode: "api" }, async (parent) => {
+        const telemetry = modelCallTelemetry(runId, parent);
+        // AI SDK v7 Telemetry 事件的真实字段（modelId / inputTokens / outputTokens）
+        telemetry.onLanguageModelCallStart!({
+          callId: "c1",
+          provider: "anthropic.messages",
+          modelId: "glm-4.6",
+          tools: undefined,
+        } as never);
+        telemetry.onLanguageModelCallEnd!({
+          callId: "c1",
+          provider: "anthropic.messages",
+          modelId: "glm-4.6",
+          finishReason: "tool-calls",
+          usage: { inputTokens: 223, outputTokens: 61, totalTokens: 284, inputTokenDetails: {} },
+        } as never);
+      });
+      await flushTracing();
+      await waitFor(() => collector.spans().length >= 2);
+      const span = collector.spans().find((s) => s.name === "ai.model_call")!;
+      const runSpan = collector.spans().find((s) => s.name === "agent_run")!;
+      // 模型调用是 run span 的子节点，同一 trace
+      expect(span.parentSpanId).toBe(runSpan.spanId);
+      expect(new Set(collector.spans().map((s) => s.traceId))).toEqual(new Set([runId.replace(/-/g, "")]));
+      // Phoenix 的 LLM 分析依赖这些属性
+      expect(span.attributes).toMatchObject({
+        "run.id": runId,
+        "openinference.span.kind": "LLM",
+        "llm.model_name": "glm-4.6",
+        "llm.token_count.prompt": 223,
+        "llm.token_count.completion": 61,
+        "llm.token_count.total": 284,
+      });
     } finally {
       await collector.close();
     }
