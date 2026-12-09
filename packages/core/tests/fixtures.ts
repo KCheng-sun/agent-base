@@ -106,4 +106,8 @@ export class InMemoryRunStore implements RunStore {
   kill() {
     this.killed = true;
   }
+  /** 模拟 worker 重启后复用同一持久化状态。 */
+  revive() {
+    this.killed = false;
+  }
 }

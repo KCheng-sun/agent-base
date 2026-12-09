@@ -92,15 +92,22 @@ export function validateToolArgs(schema: Record<string, unknown>, args: Record<s
   return `参数不合法：${errors.map((e) => `${e.instancePath || "参数"} ${e.message ?? ""}`.trim()).join("；")}`;
 }
 
-/** 恢复检测：消息历史以带工具调用的 assistant 结尾且没有对应结果（design D5 风险条目）。 */
+/**
+ * 恢复检测（design 风险条目）：从末尾回溯越过连续的 tool 结果，
+ * 找到带工具调用的 assistant，返回其中缺结果的调用；会话已继续则视为无未决。
+ */
 function unresolvedToolCalls(messages: Message[]): ToolCall[] | null {
-  const last = messages[messages.length - 1];
-  if (!last || last.role !== "assistant" || last.toolCalls.length === 0) return null;
-  const callIds = new Set(last.toolCalls.map((c) => c.id));
-  for (const m of messages) {
-    if (m.role === "tool" && callIds.has(m.toolCallId)) return null;
+  let i = messages.length - 1;
+  const resolvedIds = new Set<string>();
+  while (i >= 0 && messages[i]!.role === "tool") {
+    resolvedIds.add((messages[i] as { toolCallId: string }).toolCallId);
+    i -= 1;
   }
-  return last.toolCalls;
+  if (i < 0) return null;
+  const m = messages[i]!;
+  if (m.role !== "assistant" || m.toolCalls.length === 0) return null;
+  const missing = m.toolCalls.filter((c) => !resolvedIds.has(c.id));
+  return missing.length > 0 ? missing : null;
 }
 
 /** 模型重试的指数退避：100ms 起、封顶 5s。 */
