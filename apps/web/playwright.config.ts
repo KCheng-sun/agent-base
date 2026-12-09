@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { defineConfig } from "@playwright/test";
 import { loadDotEnv } from "./e2e/env";
 
@@ -5,8 +6,19 @@ loadDotEnv();
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL 未设置");
-// 多个 worktree 并行跑 e2e 时各用各的端口
-const PORT = Number(process.env.E2E_PORT ?? 3100);
+// 未指定时自动挑一个空闲端口，多个 worktree 并行跑 e2e 互不干扰
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+const PORT = Number(process.env.E2E_PORT ?? (await freePort()));
 
 export default defineConfig({
   testDir: "./e2e",
