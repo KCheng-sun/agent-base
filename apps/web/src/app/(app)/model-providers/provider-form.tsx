@@ -85,6 +85,7 @@ export function ProviderForm() {
       <div className="grid gap-2">
         <Label htmlFor="baseUrl">Base URL</Label>
         <Input id="baseUrl" name="baseUrl" type="url" required placeholder="https://api.example.com/v1" />
+        <p className="text-xs text-muted-foreground">需带版本前缀（如 /v1）：平台直接在其后拼接 /chat/completions（OpenAI 兼容）或 /messages（Anthropic）。</p>
       </div>
       <div className="grid gap-2">
         <Label htmlFor="apiKey">API Key</Label>

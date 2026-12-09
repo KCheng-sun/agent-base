@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { startStubModel, text, toolCalls, error, type StubModel } from "@agent-base/stub-model";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AiSdkModelClient, createLanguageModel } from "../src/ai-sdk-model-client";
@@ -67,6 +68,26 @@ describe("AiSdkModelClient", () => {
 
     await stub.setScript([error(400, "bad request")]);
     await expect(client.complete({ model, messages: [{ role: "user", content: "x" }], tools: [] })).rejects.toMatchObject({ retryable: false, status: 400 });
+  });
+
+  it("HTTP 200 但响应体不符合协议（如智谱网关把错误包在 200 里）：错误带响应体片段", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"code":500,"msg":"404 NOT_FOUND","success":false}');
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = server.address() as { port: number };
+      const p = new AiSdkModelClient().complete({
+        model: { ...model, provider: { ...provider, baseUrl: `http://127.0.0.1:${port}/v1` } },
+        messages: [{ role: "user", content: "x" }],
+        tools: [],
+      });
+      await expect(p).rejects.toMatchObject({ name: "ModelError", status: 200 });
+      await expect(p).rejects.toThrow(/404 NOT_FOUND/);
+    } finally {
+      server.close();
+    }
   });
 
   it("ModelError 带原始信息便于排错", async () => {

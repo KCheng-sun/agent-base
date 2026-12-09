@@ -74,7 +74,9 @@ function toModelError(e: unknown): ModelError {
   if (APICallError.isInstance(e)) {
     const status = e.statusCode;
     const retryable = e.isRetryable === true || status === undefined || status === 429 || (status !== null && status >= 500);
-    return new ModelError(`模型调用失败（${status ?? "网络错误"}）：${e.message}`, retryable ?? false, status ?? undefined);
+    // 有的网关把错误包在 HTTP 200 里（响应体不符合协议），SDK 只报「Invalid JSON response」：带上响应体片段才看得出原因
+    const body = status !== undefined && status >= 200 && status < 300 && typeof e.responseBody === "string" ? `｜响应：${e.responseBody.slice(0, 200)}` : "";
+    return new ModelError(`模型调用失败（${status ?? "网络错误"}）：${e.message}${body}`, retryable ?? false, status ?? undefined);
   }
   if (e instanceof Error && /fetch|ECONN|ETIMEDOUT|network/i.test(e.message)) {
     return new ModelError(`模型网络错误：${e.message}`, true);
