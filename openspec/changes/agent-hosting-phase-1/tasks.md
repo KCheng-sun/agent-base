@@ -55,7 +55,7 @@
 - [x] 8.4 运行策略：步数上限、运行超时（不含等待）、工具超时、模型重试 / 备选 / 全部失败、连续工具失败、token 预算；验证单元测试逐一覆盖 spec 的每个策略场景，断言状态与 `failure_reason`
 - [x] 8.5 上下文窗口截断（保守估算 + 安全余量，系统提示不截断）；验证单元测试：超窗时最早消息被移除、系统提示与最近消息保留
 - [x] 8.6 每步持久化与恢复：每步写 `run_steps` 与 `runs.messages`；领取后从持久化状态重建，最后一步为无结果的 `tool_call` 时重新执行；验证集成测试：在第 2 步后中止执行器再恢复，运行从第 3 步继续、已完成工具不重做、步骤不丢
-- [ ] 8.7 sensitive 工具暂停：写入 `pending_approval` 与待批准 `tool_call` 步骤、状态切为 `waiting_approval`、不执行；非 sensitive 直接执行；验证集成测试覆盖 run-approvals spec 的"触发暂停"与"非敏感不暂停"
+- [x] 8.7 sensitive 工具暂停：写入 `pending_approval` 与待批准 `tool_call` 步骤、状态切为 `waiting_approval`、不执行；非 sensitive 直接执行；验证集成测试覆盖 run-approvals spec 的"触发暂停"与"非敏感不暂停"
 
 ## 9. 队列与 worker（spec: agent-runtime）
 
