@@ -204,12 +204,12 @@ const toolSnapshot = (t: typeof tools.$inferSelect): AgentToolSnapshot => ({
     : { sourceId: t.source_id!, sourceToolName: t.source_tool_name! }),
 });
 
-/** 发布：把草稿引用解析成完整定义快照，版本号递增，生产指针前移。 */
-export async function publishAgent(agentId: string, userId?: string): Promise<VersionView | undefined | { error: string }> {
+/** 草稿当前配置快照：发布与 Playground 草稿运行共用。 */
+export async function buildAgentConfig(agentId: string): Promise<AgentVersionConfig | undefined> {
   const agent = await getAgent(agentId);
   if (!agent) return undefined;
   const [toolRows, skillRows] = await Promise.all([mountedTools(agentId), mountedSkills(agentId)]);
-  const config: AgentVersionConfig = {
+  return {
     systemPrompt: agent.systemPrompt,
     model: { providerId: agent.providerId, model: agent.model },
     fallbackModel:
@@ -220,6 +220,14 @@ export async function publishAgent(agentId: string, userId?: string): Promise<Ve
     tools: toolRows.map(toolSnapshot),
     skills: skillRows.map((s) => ({ skillId: s.id, name: s.name, body: s.body })),
   };
+}
+
+/** 发布：把草稿引用解析成完整定义快照，版本号递增，生产指针前移。 */
+export async function publishAgent(agentId: string, userId?: string): Promise<VersionView | undefined | { error: string }> {
+  const agent = await getAgent(agentId);
+  if (!agent) return undefined;
+  const config = await buildAgentConfig(agentId);
+  if (!config) return undefined;
   try {
     return await db.transaction(async (tx) => {
       const [maxRow] = await tx

@@ -3,6 +3,7 @@ import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
 import { buildRunToolExecutor } from "./executors";
 import { processClaimedRun, type ClaimedRunHandle } from "./runner";
 import { installTracing, modelCallTelemetry, shutdownTracing, tracingEnabled } from "./tracing";
+import { startRunEventServer } from "./stream";
 
 /**
  * worker 进程入口：轮询领取 → 解析装配（真实模型客户端与工具执行器）→ 执行循环 → 持久化。
@@ -12,6 +13,7 @@ const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY ?? 2);
 const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1_000);
 const HEARTBEAT_INTERVAL_MS = Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS ?? 5_000);
 const RECLAIM_THRESHOLD_MS = Number(process.env.WORKER_RECLAIM_THRESHOLD_MS ?? 60_000);
+const EVENTS_PORT = Number(process.env.WORKER_EVENTS_PORT ?? 0);
 const WORKER_ID = process.env.WORKER_ID ?? `worker-${process.pid}`;
 
 if (!process.env.DATABASE_URL) {
@@ -19,6 +21,13 @@ if (!process.env.DATABASE_URL) {
 }
 
 const db = createDb(process.env.DATABASE_URL);
+
+// 内部 SSE 事件服务器（/internal/runs/:id/events，内部 token 鉴权）；端口未配置则不启用
+const eventsServer = startRunEventServer({
+  db,
+  internalToken: process.env.WORKER_INTERNAL_TOKEN,
+  port: EVENTS_PORT,
+});
 
 // Langfuse 导出（D8）：端点未配置则全链路直通
 installTracing({
@@ -102,6 +111,7 @@ timers.push(
   setInterval(() => {
     if (stopping && active.length === 0) {
       for (const t of timers) clearInterval(t);
+      eventsServer?.close();
       void shutdownTracing();
       process.exit(0);
     }

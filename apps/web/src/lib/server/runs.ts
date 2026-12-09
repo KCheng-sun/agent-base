@@ -214,3 +214,47 @@ export async function rejectRun(runId: string): Promise<void | null> {
     .returning({ id: runs.id });
   return rows.length === 0 ? null : undefined;
 }
+
+/** Playground 发起：草稿写即时快照，指定版本钉住 version；mode 固定 playground。 */
+export async function startPlaygroundRun(input: {
+  agentId: string;
+  message: string;
+  sessionId?: string;
+  version?: number;
+}): Promise<{ runId: string } | { error: "agent_not_found" | "version_not_found" }> {
+  const { buildAgentConfig, listVersions } = await import("./agents");
+  if (input.version === undefined) {
+    const snapshot = await buildAgentConfig(input.agentId);
+    if (!snapshot) return { error: "agent_not_found" };
+    const [row] = await db
+      .insert(runs)
+      .values({
+        agent_id: input.agentId,
+        snapshot,
+        mode: "playground",
+        status: "queued",
+        session_id: input.sessionId ?? null,
+        policy: (snapshot.policy ?? {}) as Record<string, unknown>,
+        input: input.message,
+      })
+      .returning({ id: runs.id });
+    return { runId: row!.id };
+  }
+  const versions = await listVersions(input.agentId);
+  if (versions.length === 0) return { error: "agent_not_found" };
+  const target = versions.find((v) => v.version === input.version);
+  if (!target) return { error: "version_not_found" };
+  const [row] = await db
+    .insert(runs)
+    .values({
+      agent_id: input.agentId,
+      agent_version_id: target.id,
+      mode: "playground",
+      status: "queued",
+      session_id: input.sessionId ?? null,
+      policy: target.config.policy,
+      input: input.message,
+    })
+    .returning({ id: runs.id });
+  return { runId: row!.id };
+}

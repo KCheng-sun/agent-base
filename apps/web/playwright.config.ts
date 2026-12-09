@@ -18,6 +18,9 @@ function freePort(): Promise<number> {
     });
   });
 }
+// worker 内部事件流端口/令牌（e2e 专用，playground.spec.ts 启动真实 worker 进程）
+const E2E_WORKER_PORT = 9101;
+const E2E_WORKER_TOKEN = "e2e-internal-token";
 const PORT = Number(process.env.E2E_PORT ?? (await freePort()));
 // 每个 worker 进程会重新 import 本配置：把选定端口写回环境变量，保证 baseURL 与 webServer 一致
 process.env.E2E_PORT = String(PORT);
@@ -38,6 +41,9 @@ export default defineConfig({
       MASTER_KEY: "dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=",
       COOKIE_SECURE: "false",
       NODE_ENV: "development",
+      // Playground SSE 代理 → worker 内部事件流（playground.spec.ts 启动 worker）
+      WORKER_URL: `http://127.0.0.1:${E2E_WORKER_PORT}`,
+      WORKER_INTERNAL_TOKEN: E2E_WORKER_TOKEN,
     },
   },
   globalSetup: "./e2e/global-setup.ts",
