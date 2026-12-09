@@ -95,7 +95,11 @@ async function draftReferrers(toolIds: string[]): Promise<Array<{ id: string; na
     .where(and(inArray(agent_tools.tool_id, toolIds), isNull(agents.deleted_at)));
 }
 
-const isUniqueViolation = (e: unknown): boolean => (e as { code?: string }).code === "23505";
+// drizzle 0.45 会把 pg 错误包一层（cause 链），code 要穿透取
+const isUniqueViolation = (e: unknown): boolean => {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code === "23505" || err?.cause?.code === "23505";
+};
 
 export async function createHttpTool(input: HttpToolCreate): Promise<ToolView | { error: string }> {
   const check = validateInputSchema(input.inputSchema);

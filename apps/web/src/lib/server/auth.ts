@@ -101,6 +101,13 @@ export async function requireAdmin(req: Request): Promise<SafeUser | Response> {
   return user;
 }
 
+/** skills 等共享库：任何登录用户可读写。 */
+export async function requireUser(req: Request): Promise<SafeUser | Response> {
+  const user = await getSessionUser(req);
+  if (!user) return Response.json({ error: "未登录" }, { status: 401 });
+  return user;
+}
+
 export const isResponse = (v: unknown): v is Response => v instanceof Response;
 
 function cookieBase(): string[] {

@@ -54,6 +54,14 @@ describe("model-providers", () => {
     expect(list.providers[0]!.apiKey).not.toContain("sk-live");
   });
 
+  it("重名供应商拒绝并返回错误", async () => {
+    const { admin } = await bootstrap();
+    await createProvider(VALID, admin);
+    const dup = await createProvider(VALID, admin);
+    expect(dup.res.status).toBe(409);
+    expect(dup.body.error).toMatch(/已存在/);
+  });
+
   it("缺少 API key 或模型列表为空时拒绝并指出字段", async () => {
     const { admin } = await bootstrap();
     const noKey = await POST(post({ ...VALID, apiKey: "" }, admin));

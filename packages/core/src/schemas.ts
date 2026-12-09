@@ -43,6 +43,14 @@ export const httpToolCreateSchema = z.object({
 
 export const httpToolUpdateSchema = httpToolCreateSchema.partial();
 
+/** skill：平台共享库，任何登录用户可读写。 */
+export const skillCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  body: z.string().min(1),
+});
+
+export const skillUpdateSchema = skillCreateSchema.partial();
+
 const metaAjv = new Ajv();
 
 /** inputSchema 必须是运行时可编译的合法 JSON Schema（draft-07 兼容子集）。 */
