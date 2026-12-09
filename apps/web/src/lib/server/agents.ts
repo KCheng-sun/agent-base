@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
-import type { agentCreateSchema, agentUpdateSchema } from "@agent-base/core";
-import { agent_skills, agent_tools, agents, skills, tools } from "@agent-base/db/schema";
+import type { agentCreateSchema, agentUpdateSchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
+import { agent_skills, agent_tools, agent_versions, agents, skills, tools } from "@agent-base/db/schema";
 import { db } from "./db";
 
 export type AgentCreate = z.infer<typeof agentCreateSchema>;
@@ -178,5 +178,97 @@ export async function mountedSkills(agentId: string) {
     .innerJoin(agent_skills, eq(agent_skills.skill_id, skills.id))
     .where(eq(agent_skills.agent_id, agentId))
     .then((rows) => rows.map((r) => r.skills));
+}
+
+export interface VersionView {
+  id: string;
+  version: number;
+  isProduction: boolean;
+  createdAt: Date;
+  config: AgentVersionConfig;
+}
+
+const toolSnapshot = (t: typeof tools.$inferSelect): AgentToolSnapshot => ({
+  toolId: t.id,
+  name: t.name,
+  description: t.description,
+  inputSchema: t.input_schema as Record<string, unknown>,
+  kind: t.kind as "mcp" | "http",
+  sensitive: t.sensitive,
+  ...(t.kind === "http"
+    ? { httpMethod: t.http_method!, httpUrl: t.http_url!, httpParamLocation: t.http_param_location! }
+    : { sourceId: t.source_id!, sourceToolName: t.source_tool_name! }),
+});
+
+/** 发布：把草稿引用解析成完整定义快照，版本号递增，生产指针前移。 */
+export async function publishAgent(agentId: string, userId?: string): Promise<VersionView | undefined | { error: string }> {
+  const agent = await getAgent(agentId);
+  if (!agent) return undefined;
+  const [toolRows, skillRows] = await Promise.all([mountedTools(agentId), mountedSkills(agentId)]);
+  const config: AgentVersionConfig = {
+    systemPrompt: agent.systemPrompt,
+    model: { providerId: agent.providerId, model: agent.model },
+    fallbackModel:
+      agent.fallbackProviderId && agent.fallbackModel
+        ? { providerId: agent.fallbackProviderId, model: agent.fallbackModel }
+        : null,
+    policy: agent.policy as AgentVersionConfig["policy"],
+    tools: toolRows.map(toolSnapshot),
+    skills: skillRows.map((s) => ({ skillId: s.id, name: s.name, body: s.body })),
+  };
+  try {
+    return await db.transaction(async (tx) => {
+      const [maxRow] = await tx
+        .select({ max: sql<number>`coalesce(max(${agent_versions.version}), 0)` })
+        .from(agent_versions)
+        .where(eq(agent_versions.agent_id, agentId));
+      const [row] = await tx
+        .insert(agent_versions)
+        .values({ agent_id: agentId, version: maxRow!.max + 1, config, created_by: userId ?? null })
+        .returning();
+      await tx
+        .update(agents)
+        .set({ production_version_id: row!.id, updated_at: new Date() })
+        .where(eq(agents.id, agentId));
+      return { id: row!.id, version: row!.version, isProduction: true, createdAt: row!.created_at, config };
+    });
+  } catch (e) {
+    const err = e as { code?: string; cause?: { code?: string } };
+    if (err?.code === "23505" || err?.cause?.code === "23505") return { error: "并发发布冲突，请重试" };
+    throw e;
+  }
+}
+
+export async function listVersions(agentId: string): Promise<VersionView[]> {
+  const agent = await getAgent(agentId);
+  if (!agent) return [];
+  const rows = await db
+    .select()
+    .from(agent_versions)
+    .where(eq(agent_versions.agent_id, agentId))
+    .orderBy(agent_versions.version);
+  return rows.map((row) => ({
+    id: row.id,
+    version: row.version,
+    isProduction: row.id === agent.productionVersionId,
+    createdAt: row.created_at,
+    config: row.config as AgentVersionConfig,
+  }));
+}
+
+/** 回滚：仅切生产指针，不产生新版本。 */
+export async function rollbackAgent(agentId: string, versionId: string): Promise<AgentView | undefined | { error: string }> {
+  const agent = await getAgent(agentId);
+  if (!agent) return undefined;
+  const [version] = await db
+    .select()
+    .from(agent_versions)
+    .where(and(eq(agent_versions.id, versionId), eq(agent_versions.agent_id, agentId)));
+  if (!version) return { error: "版本不存在" };
+  await db
+    .update(agents)
+    .set({ production_version_id: versionId, updated_at: new Date() })
+    .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
+  return getAgent(agentId);
 }
 

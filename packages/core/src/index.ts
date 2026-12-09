@@ -5,3 +5,4 @@ export * from "./tools/http-tool-executor";
 export * from "./tools/mcp-client";
 export * from "./ai-sdk-model-client";
 export * from "./schemas";
+export * from "./agent-config.ts";

@@ -100,3 +100,5 @@ export function validateInputSchema(
   }
   return { ok: true };
 }
+
+export const agentRollbackSchema = z.object({ versionId: z.string().uuid() });
