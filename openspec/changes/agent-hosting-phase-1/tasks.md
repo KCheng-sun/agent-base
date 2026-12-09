@@ -6,7 +6,7 @@
 
 - [x] 1.1 初始化 pnpm workspace：`apps/web`（Next.js）、`apps/worker`、`packages/core`、`packages/db`，共享 TypeScript 配置与 vitest，`.gitattributes` 统一 LF、`.gitignore`；验证 `pnpm install && pnpm -r typecheck && pnpm -r test` 全绿（允许空测试）
 - [x] 1.2 本地开发用 Compose：Postgres 16 服务带健康检查，`.env.example` 给出 `DATABASE_URL`；验证 `docker compose up -d postgres` 后健康且 `psql` 可连
-- [ ] 1.3 选定并加入 ORM、校验库、UI 组件库、密码哈希与会话库，在 README「技术选型」各记一句理由；验证 `pnpm install` 成功且 README 列出四项
+- [x] 1.3 选定并加入 ORM、校验库、UI 组件库、密码哈希与会话库，在 README「技术选型」各记一句理由；验证 `pnpm install` 成功且 README 列出四项
 
 ## 2. 数据库 schema 与迁移
 
