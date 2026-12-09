@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, test, type Page } from "@playwright/test";
 import { createDb } from "@agent-base/db";
+import { resetDb } from "../tests/setup";
+import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
 
 loadDotEnv();
 const db = createDb(process.env.TEST_DATABASE_URL!);
+const cipher = createCipher(process.env.MASTER_KEY);
 
 test.beforeEach(async ({ request }) => {
+  await resetDb();
   await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
 });
 
@@ -24,7 +28,7 @@ async function seedRuns(): Promise<{ okRunId: string; failedRunId: string }> {
   const agentId = randomUUID();
   const providerId = randomUUID();
   await db.execute(
-    sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, 'p-e2e', 'openai-compatible', 'http://stub/v1', 'v1.A.B', '[]'::jsonb)`,
+    sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, 'p-e2e', 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, '[]'::jsonb)`,
   );
   await db.execute(
     sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '退款客服', ${providerId}::uuid, 'chat', '{}'::jsonb)`,

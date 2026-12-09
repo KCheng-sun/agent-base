@@ -126,8 +126,13 @@ export interface RunStepItem {
   error: string | null;
 }
 
+export interface PendingApprovalView {
+  stepSeq: number;
+  toolCalls: Array<{ call: { id: string; name: string; args: Record<string, unknown> }; sensitive: boolean }>;
+}
+
 export interface RunDetail {
-  run: RunListItem & { tokens: number | null };
+  run: RunListItem & { tokens: number | null; pendingApproval: PendingApprovalView | null };
   steps: RunStepItem[];
 }
 
@@ -152,7 +157,7 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     .innerJoin(agents, eq(agents.id, runs.agent_id))
     .where(eq(runs.id, runId));
   if (!row) return null;
-  const listed: RunListItem = {
+  const listed: RunListItem & { tokens: number | null; pendingApproval: PendingApprovalView | null } = {
     id: row.id,
     agentId: row.agentId,
     agentName: row.agentName,
@@ -166,6 +171,7 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     stepCount: 0,
     createdAt: row.createdAt,
     finishedAt: row.finishedAt,
+    pendingApproval: (row.pendingApproval ?? null) as PendingApprovalView | null,
   };
   const stepRows = await db.select().from(run_steps).where(eq(run_steps.run_id, runId)).orderBy(asc(run_steps.seq));
   return {

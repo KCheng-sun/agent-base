@@ -72,7 +72,7 @@
 
 ## 11. 审批接口与 UI（spec: run-approvals）
 
-- [ ] 11.1 批准 / 拒绝接口：原子状态切换、非 `waiting_approval` 返回 409、批准后回队列并以原参数恰好执行一次、拒绝为 `failed` / `approval_rejected`；验证集成测试覆盖 spec 全部场景，含"批准前无 tool_result"
+- [x] 11.1 批准 / 拒绝接口：原子状态切换、非 `waiting_approval` 返回 409、批准后回队列并以原参数恰好执行一次、拒绝为 `failed` / `approval_rejected`；验证集成测试覆盖 spec 全部场景，含"批准前无 tool_result"
 - [ ] 11.2 运行详情页审批区（工具名、参数、批准 / 拒绝按钮）；验证 e2e：触发 sensitive 工具后详情显示待批准项，点击批准后运行完成
 
 ## 12. 调用入口（spec: run-invocation）

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getRun } from "@/lib/server/runs";
+import { RunApprovalActions } from "./run-approval-actions";
 
 export const metadata: Metadata = { title: "运行详情 · Agent Base" };
 
@@ -46,6 +47,21 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
           {run.failureReason ? `（原因：${run.failureReason}）` : ""}
         </p>
       </div>
+
+      {run.pendingApproval ? (
+        <section aria-label="待批准操作" className="grid gap-3 rounded-lg border border-amber-500 p-4">
+          <h2 className="text-lg font-medium">待批准操作（sensitive 工具）</h2>
+          <ol className="grid gap-2">
+            {run.pendingApproval.toolCalls.map((t) => (
+              <li key={t.call.id} className="grid gap-1">
+                <p className="text-sm font-semibold">{t.call.name}</p>
+                <pre className="overflow-auto rounded bg-muted p-2 text-xs">{JSON.stringify(t.call.args, null, 2)}</pre>
+              </li>
+            ))}
+          </ol>
+          <RunApprovalActions runId={run.id} />
+        </section>
+      ) : null}
 
       <section className="grid gap-2">
         <h2 className="text-lg font-medium">概览</h2>
