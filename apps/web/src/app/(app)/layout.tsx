@@ -6,6 +6,7 @@ import { LogoutButton } from "./logout-button";
 const NAV = [
   { href: "/agents", label: "智能体" },
   { href: "/runs", label: "运行记录" },
+  { href: "/skills", label: "Skill 库" },
 ];
 const ADMIN_NAV = [
   { href: "/model-providers", label: "模型供应商" },

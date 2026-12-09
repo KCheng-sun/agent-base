@@ -37,7 +37,7 @@
 
 ## 6. Skills（spec: skills）
 
-- [ ] 6.1 Skill CRUD、附件上传 / 下载、删除保护；验证集成测试覆盖 spec 全部场景
+- [x] 6.1 Skill CRUD、附件上传 / 下载、删除保护；验证集成测试覆盖 spec 全部场景
 - [ ] 6.2 Skill 库页面（列表、markdown 编辑、附件）；验证 e2e：创建 skill 后列表出现，编辑正文后详情显示新内容
 
 ## 7. 智能体配置与版本（spec: agents）
