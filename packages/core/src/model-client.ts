@@ -1,0 +1,98 @@
+/**
+ * 模型与工具的薄边界（design D6）：循环、策略、测试只面向这些类型，
+ * AI SDK / MCP SDK 各自只在唯一一个实现类里出现。
+ */
+
+export type ProviderType = "openai-compatible" | "anthropic" | "openai";
+
+export interface ProviderConfig {
+  id?: string;
+  name: string;
+  type: ProviderType;
+  baseUrl: string;
+  /** 明文密钥，仅在执行点解密后出现 */
+  apiKey: string;
+}
+
+export interface ModelRef {
+  provider: ProviderConfig;
+  model: string;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** 模型给出的原始参数字符串，参数非法时也要能回看 */
+  rawArgs: string;
+}
+
+export type Message =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls: ToolCall[] }
+  | { role: "tool"; toolCallId: string; name: string; content: string; isError?: boolean };
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export type FinishReason = "stop" | "tool_calls" | "length" | "other";
+
+export interface ModelTurn {
+  content: string;
+  toolCalls: ToolCall[];
+  usage: TokenUsage;
+  finishReason: FinishReason;
+}
+
+export interface CompleteInput {
+  model: ModelRef;
+  messages: Message[];
+  tools: ToolDefinition[];
+  signal?: AbortSignal;
+}
+
+export interface ModelClient {
+  complete(input: CompleteInput): Promise<ModelTurn>;
+}
+
+/** retryable = 限流 / 服务端错误 / 网络错误，循环据此退避重试。 */
+export class ModelError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ModelError";
+  }
+}
+
+export type ToolResult = { ok: true; content: string } | { ok: false; error: string };
+
+export interface ToolExecutor {
+  execute(
+    tool: ToolDefinition,
+    args: Record<string, unknown>,
+    opts: { timeoutMs: number; signal?: AbortSignal },
+  ): Promise<ToolResult>;
+}
+
+export function addUsage(a: TokenUsage, b: Partial<TokenUsage>): TokenUsage {
+  return {
+    promptTokens: a.promptTokens + (b.promptTokens ?? 0),
+    completionTokens: a.completionTokens + (b.completionTokens ?? 0),
+    totalTokens: a.totalTokens + (b.totalTokens ?? 0),
+  };
+}
+
+export const EMPTY_USAGE: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
