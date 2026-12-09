@@ -17,7 +17,12 @@ export default defineConfig({
     url: "http://localhost:3100/api/auth/me",
     reuseExistingServer: true,
     timeout: 180_000,
-    env: { DATABASE_URL: TEST_DATABASE_URL, COOKIE_SECURE: "false", NODE_ENV: "development" },
+    env: {
+      DATABASE_URL: TEST_DATABASE_URL,
+      MASTER_KEY: "dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=",
+      COOKIE_SECURE: "false",
+      NODE_ENV: "development",
+    },
   },
   globalSetup: "./e2e/global-setup.ts",
 });

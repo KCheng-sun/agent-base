@@ -20,6 +20,8 @@ if (!process.env.TEST_DATABASE_URL) {
 
 // 应用代码读 DATABASE_URL；测试指向独立的测试库
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+// 测试用主密钥（仅测试库）
+process.env.MASTER_KEY ??= "dGhpcy1pcy1hLTMyLWJ5dGUta2V5LWZvci10ZXN0cyE=";
 
 const MIGRATIONS_DIR = new URL("../../../packages/db/migrations", import.meta.url).pathname.replace(
   /^\/([A-Za-z]:)/,

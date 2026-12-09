@@ -46,7 +46,7 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   ],
   agent_versions: ["id", "agent_id", "version", "config"],
   run_steps: ["id", "run_id", "seq", "type", "started_at", "duration_ms", "input", "output", "error", "tokens", "model"],
-  model_providers: ["id", "name", "type", "base_url", "api_key_enc", "models"],
+  model_providers: ["id", "name", "type", "base_url", "api_key_enc", "models", "created_at", "updated_at"],
   tools: ["id", "source_id", "name", "description", "input_schema", "sensitive", "kind", "http_headers_enc"],
   agents: ["id", "provider_id", "model", "fallback_provider_id", "fallback_model", "system_prompt", "policy", "production_version_id", "api_key_hash", "deleted_at"],
 };

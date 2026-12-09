@@ -33,6 +33,7 @@ CREATE TABLE "agents" (
 	"api_key_hash" text,
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "agents_api_key_hash_unique" UNIQUE("api_key_hash")
 );
 --> statement-breakpoint
@@ -47,7 +48,8 @@ CREATE TABLE "conversations" (
 	"id" text PRIMARY KEY NOT NULL,
 	"agent_id" uuid NOT NULL,
 	"messages" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "model_providers" (
@@ -58,6 +60,7 @@ CREATE TABLE "model_providers" (
 	"api_key_enc" text NOT NULL,
 	"models" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "model_providers_name_unique" UNIQUE("name"),
 	CONSTRAINT "model_providers_type_check" CHECK ("model_providers"."type" in ('openai-compatible','anthropic','openai'))
 );
@@ -116,6 +119,7 @@ CREATE TABLE "skills" (
 	"name" text NOT NULL,
 	"body" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "skills_name_unique" UNIQUE("name")
 );
 --> statement-breakpoint
@@ -126,6 +130,7 @@ CREATE TABLE "tool_sources" (
 	"url" text NOT NULL,
 	"headers_enc" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "tool_sources_kind_check" CHECK ("tool_sources"."kind" in ('mcp-http','mcp-sse'))
 );
 --> statement-breakpoint
@@ -143,6 +148,7 @@ CREATE TABLE "tools" (
 	"http_headers_enc" jsonb,
 	"http_param_location" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "tools_name_unique" UNIQUE("name"),
 	CONSTRAINT "tools_kind_check" CHECK ("tools"."kind" in ('mcp','http')),
 	CONSTRAINT "tools_param_location_check" CHECK ("tools"."http_param_location" is null or "tools"."http_param_location" in ('body','query'))

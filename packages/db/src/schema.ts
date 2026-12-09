@@ -19,7 +19,8 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
 });
 
-const now = timestamp({ withTimezone: true }).notNull().defaultNow();const id = () => uuid().primaryKey().defaultRandom();
+// 每次调用返回新的列实例：Drizzle 列对象不能在多个字段间共享，否则列名会重复
+const ts = () => timestamp({ withTimezone: true }).notNull().defaultNow();const id = () => uuid().primaryKey().defaultRandom();
 
 export const users = pgTable("users", {
   id: id(),
@@ -27,14 +28,14 @@ export const users = pgTable("users", {
   password_hash: text().notNull(),
   role: text().notNull(),
   name: text().notNull().default(""),
-  created_at: now,
+  created_at: ts(),
 }, (t) => [check("users_role_check", sql`${t.role} in ('admin','member')`)]);
 
 export const auth_sessions = pgTable("auth_sessions", {
   id: text().primaryKey(), // 会话 token 的哈希
   user_id: uuid().notNull().references(() => users.id, { onDelete: "cascade" }),
   expires_at: timestamp({ withTimezone: true }).notNull(),
-  created_at: now,
+  created_at: ts(),
 });
 
 export interface ProviderModel {
@@ -49,8 +50,8 @@ export const model_providers = pgTable("model_providers", {
   base_url: text().notNull(),
   api_key_enc: text().notNull(),
   models: jsonb().notNull().default([]).$type<ProviderModel[]>(),
-  created_at: now,
-  updated_at: now,
+  created_at: ts(),
+  updated_at: ts(),
 }, (t) => [check("model_providers_type_check", sql`${t.type} in ('openai-compatible','anthropic','openai')`)]);
 
 export const tool_sources = pgTable("tool_sources", {
@@ -59,8 +60,8 @@ export const tool_sources = pgTable("tool_sources", {
   name: text().notNull(),
   url: text().notNull(),
   headers_enc: jsonb().$type<Record<string, string> | null>(), // 整体加密前的明文结构，存密文时为 {enc}
-  created_at: now,
-  updated_at: now,
+  created_at: ts(),
+  updated_at: ts(),
 }, (t) => [check("tool_sources_kind_check", sql`${t.kind} in ('mcp-http','mcp-sse')`)]);
 
 export const tools = pgTable(
@@ -78,8 +79,8 @@ export const tools = pgTable(
     http_url: text(),
     http_headers_enc: jsonb().$type<{ enc: string } | null>(),
     http_param_location: text(),
-    created_at: now,
-    updated_at: now,
+    created_at: ts(),
+    updated_at: ts(),
   },
   (t) => [
     check("tools_kind_check", sql`${t.kind} in ('mcp','http')`),
@@ -91,8 +92,8 @@ export const skills = pgTable("skills", {
   id: id(),
   name: text().notNull().unique(),
   body: text().notNull(),
-  created_at: now,
-  updated_at: now,
+  created_at: ts(),
+  updated_at: ts(),
 });
 
 export const skill_attachments = pgTable("skill_attachments", {
@@ -116,8 +117,8 @@ export const agents = pgTable("agents", {
   production_version_id: uuid(), // 与 agent_versions 互相引用，不加外键
   api_key_hash: text().unique(),
   deleted_at: timestamp({ withTimezone: true }),
-  created_at: now,
-  updated_at: now,
+  created_at: ts(),
+  updated_at: ts(),
 });
 
 export const agent_tools = pgTable(
@@ -146,7 +147,7 @@ export const agent_versions = pgTable(
     version: integer().notNull(),
     config: jsonb().notNull().$type<Record<string, unknown>>(),
     created_by: uuid(),
-    created_at: now,
+    created_at: ts(),
   },
   (t) => [uniqueIndex("agent_versions_agent_version_unique").on(t.agent_id, t.version)],
 );
@@ -155,8 +156,8 @@ export const conversations = pgTable("conversations", {
   id: text().primaryKey(), // session_id
   agent_id: uuid().notNull(),
   messages: jsonb().notNull().default([]).$type<Array<{ role: string; content: unknown }>>(),
-  created_at: now,
-  updated_at: now,
+  created_at: ts(),
+  updated_at: ts(),
 });
 
 export const runs = pgTable(
@@ -180,7 +181,7 @@ export const runs = pgTable(
     failure_reason: text(),
     input: text().notNull(),
     final_output: text(),
-    created_at: now,
+    created_at: ts(),
     started_at: timestamp({ withTimezone: true }),
     finished_at: timestamp({ withTimezone: true }),
   },
