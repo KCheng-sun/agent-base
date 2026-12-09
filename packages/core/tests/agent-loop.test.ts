@@ -138,3 +138,28 @@ describe("规划循环", () => {
     expect(modelClient.calls[0]!.tools).toEqual([{ name: "get_order", description: "查订单", inputSchema: orderTool.inputSchema }]);
   });
 });
+
+describe("会话历史注入", () => {
+  it("historyMessages 出现在新运行的模型请求里（系统提示在前、历史在中、新消息在后）", async () => {
+    const client = new FakeModelClient([turn({ content: "你是小明。" })]);
+    const outcome = await runAgentLoop({
+      model,
+      systemPrompt: "sys",
+      userMessage: "我叫什么？",
+      historyMessages: [
+        { role: "user", content: "我叫小明" },
+        { role: "assistant", content: "你好小明", toolCalls: [] },
+      ],
+      tools: [],
+      policy,
+      modelClient: client,
+      toolExecutor: new FakeToolExecutor([]),
+      store: new InMemoryRunStore(),
+    });
+    expect(outcome.status).toBe("succeeded");
+    const msgs = client.calls[0]!.messages as Array<{ role: string; content?: string }>;
+    expect(msgs.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(msgs[1]!.content).toBe("我叫小明");
+    expect(msgs[3]!.content).toBe("我叫什么？");
+  });
+});

@@ -55,6 +55,8 @@ export interface LoopInput {
   fallbackModel?: ModelRef | null;
   systemPrompt: string;
   userMessage: string;
+  /** 会话历史：新运行时插在系统提示之后、本轮用户消息之前（恢复运行时以持久化消息为准，忽略此参数）。 */
+  historyMessages?: Message[];
   tools: LoopTool[];
   policy: RunPolicy;
   modelClient: ModelClient;
@@ -131,6 +133,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
       ? [...persisted.messages]
       : [
           { role: "system", content: input.systemPrompt },
+          ...(input.historyMessages ?? []),
           { role: "user", content: input.userMessage },
         ];
 

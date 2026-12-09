@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { buildSystemPrompt, cipherFromEnv, runAgentLoop } from "@agent-base/core";
 import type { AgentVersionConfig, LoopTool, Message, ModelClient, ModelRef, RunOutcome, RunPolicy, ToolExecutor } from "@agent-base/core";
 import type { Db } from "@agent-base/db";
@@ -16,6 +16,7 @@ export interface ClaimedRunHandle {
 interface RunAssembly {
   mode: string;
   model: ModelRef;
+  historyMessages: Message[];
   fallbackModel: ModelRef | null;
   systemPrompt: string;
   userMessage: string;
@@ -67,6 +68,23 @@ async function resolveRun(
   }
   const model = await resolveModelRef(db, config.model, cipher);
   const fallbackModel = config.fallbackModel ? (await resolveModelRef(db, config.fallbackModel, cipher)).model : null;
+  // 会话历史：同 session 已成功运行（不含本轮）的输入/输出对（派生，无需会话表）
+  const historyMessages: Message[] = run.session_id
+    ? (
+        await db
+          .select({ input: runs.input, finalOutput: runs.final_output, createdAt: runs.created_at })
+          .from(runs)
+          .where(and(eq(runs.session_id, run.session_id), eq(runs.agent_id, run.agent_id), eq(runs.status, "succeeded")))
+          .orderBy(asc(runs.created_at))
+      ).flatMap((r) =>
+        r.finalOutput === null
+          ? []
+          : [
+              { role: "user", content: r.input } as Message,
+              { role: "assistant", content: r.finalOutput, toolCalls: [] } as Message,
+            ],
+      )
+    : [];
   const pending = (run.pending_approval ?? null) as RunAssembly["approvedToolCallIds"] extends never
     ? null
     : { toolCalls?: Array<{ call: { id: string } }> } | null;
@@ -74,6 +92,7 @@ async function resolveRun(
     config,
     assembly: {
     mode: run.mode,
+    historyMessages,
     model: model.model,
     fallbackModel,
     systemPrompt: buildSystemPrompt(config.systemPrompt, config.skills),
@@ -122,6 +141,7 @@ export async function processClaimedRun({
         fallbackModel: assembly.fallbackModel,
         systemPrompt: assembly.systemPrompt,
         userMessage: assembly.userMessage,
+        historyMessages: assembly.historyMessages,
         tools: assembly.tools,
         policy: assembly.policy,
         contextWindow: assembly.contextWindow,

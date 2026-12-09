@@ -187,3 +187,52 @@ describe("worker 运行装配", () => {
     expect(await stepRows(runId)).toHaveLength(0);
   });
 });
+
+describe("会话历史", () => {
+  it("同 session 第二轮运行：模型请求包含第一轮的输入与输出", async () => {
+    const agentId = randomUUID();
+    const providerId = randomUUID();
+    await db.execute(
+      sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, 'p-hist', 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, '[{"id": "chat", "contextWindow": 64000}]'::jsonb)`,
+    );
+    await db.execute(
+      sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '客服', ${providerId}::uuid, 'chat', '{}'::jsonb)`,
+    );
+    const config = {
+      systemPrompt: "你是助手。",
+      model: { providerId, model: "chat" },
+      fallbackModel: null,
+      policy: { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null },
+      tools: [],
+      skills: [],
+    };
+    const versionId = randomUUID();
+    await db.execute(
+      sql`insert into agent_versions (id, agent_id, version, config) values (${versionId}::uuid, ${agentId}::uuid, 1, ${JSON.stringify(config)}::jsonb)`,
+    );
+    // 第一轮：已完成并留有输出
+    await db.execute(
+      sql`insert into runs (agent_id, agent_version_id, mode, status, policy, input, final_output, session_id, finished_at)
+          values (${agentId}::uuid, ${versionId}::uuid, 'api', 'succeeded', '{}'::jsonb, '我叫小明', '你好小明！', 'sess-1', now())`,
+    );
+    // 第二轮：排队等待执行
+    await db.execute(
+      sql`insert into runs (agent_id, agent_version_id, mode, status, policy, input, session_id)
+          values (${agentId}::uuid, ${versionId}::uuid, 'api', 'queued', '{}'::jsonb, '我叫什么？', 'sess-1')`,
+    );
+    const [claimed] = await claimRuns({ db, workerId: "w-hist", limit: 1 });
+    const client = new FakeModelClient([turn({ content: "你是小明。" })]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed!,
+      deps: { createModelClient: () => client, createToolExecutor: async () => new FakeToolExecutor([]) },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    const msgs = client.calls[0]!.messages as Array<{ role: string; content?: string }>;
+    expect(msgs.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(msgs[1]!.content).toBe("我叫小明");
+    expect(msgs[2]!.content).toBe("你好小明！");
+    expect(msgs[3]!.content).toBe("我叫什么？");
+  });
+});
