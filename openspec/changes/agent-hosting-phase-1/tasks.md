@@ -11,7 +11,7 @@
 ## 2. 数据库 schema 与迁移
 
 - [x] 2.1 迁移机制：SQL 迁移文件 + 启动时以 Postgres 咨询锁保证单执行者，失败阻止启动；验证集成测试：对同一测试库并发执行两次迁移只应用一次，故意写坏的迁移使命令退出非零
-- [ ] 2.2 按 design D2 / D5 / D7 建表：`users`、`auth_sessions`、`model_providers`、`tool_sources`、`tools`、`skills`、`agents`、`agent_versions`、`conversations`、`runs`、`run_steps`（含 `claim_token`、`heartbeat_at`、`pending_approval`、`execution_ms`、`mode`、`failure_reason`）；验证迁移应用到空库成功，ORM 类型与 design 列清单一致
+- [x] 2.2 按 design D2 / D5 / D7 建表：`users`、`auth_sessions`、`model_providers`、`tool_sources`、`tools`、`skills`、`agents`、`agent_versions`、`conversations`、`runs`、`run_steps`（含 `claim_token`、`heartbeat_at`、`pending_approval`、`execution_ms`、`mode`、`failure_reason`）；验证迁移应用到空库成功，ORM 类型与 design 列清单一致
 
 ## 3. 认证与角色（spec: auth）
 
