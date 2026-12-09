@@ -59,7 +59,7 @@ export const tool_sources = pgTable("tool_sources", {
   kind: text().notNull(),
   name: text().notNull(),
   url: text().notNull(),
-  headers_enc: jsonb().$type<Record<string, string> | null>(), // 整体加密前的明文结构，存密文时为 {enc}
+  headers_enc: jsonb().$type<{ enc: string } | null>(), // 整体加密后的 {enc}
   created_at: ts(),
   updated_at: ts(),
 }, (t) => [check("tool_sources_kind_check", sql`${t.kind} in ('mcp-http','mcp-sse')`)]);

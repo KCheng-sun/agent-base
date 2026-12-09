@@ -1,3 +1,4 @@
+import Ajv from "ajv";
 import { z } from "zod";
 
 export const providerTypeSchema = z.enum(["openai-compatible", "anthropic", "openai"]);
@@ -20,3 +21,36 @@ export const providerUpdateSchema = providerCreateSchema
   .omit({ apiKey: true })
   .partial()
   .extend({ apiKey: z.string().min(1).optional() });
+
+/** MCP 工具源注册：先连后存，发现失败则不落库。 */
+export const toolSourceCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  transport: z.enum(["http", "sse"]),
+  url: z.string().url(),
+  headers: z.record(z.string().min(1), z.string()).optional(),
+});
+
+export const httpToolCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(2000).default(""),
+  method: z.string().trim().min(1).max(10),
+  url: z.string().url(),
+  headers: z.record(z.string().min(1), z.string()).optional(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  paramLocation: z.enum(["body", "query"]),
+  sensitive: z.boolean().default(false),
+});
+
+export const httpToolUpdateSchema = httpToolCreateSchema.partial();
+
+const metaAjv = new Ajv();
+
+/** inputSchema 必须是运行时可编译的合法 JSON Schema（draft-07 兼容子集）。 */
+export function validateInputSchema(
+  schema: Record<string, unknown>,
+): { ok: true } | { ok: false; error: string } {
+  if (!metaAjv.validateSchema(schema)) {
+    return { ok: false, error: `输入 schema 不合法: ${metaAjv.errorsText(metaAjv.errors)}` };
+  }
+  return { ok: true };
+}

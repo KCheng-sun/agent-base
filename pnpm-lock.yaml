@@ -79,6 +79,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@agent-base/example-mcp':
+        specifier: workspace:*
+        version: link:../example-mcp
       '@agent-base/stub-model':
         specifier: workspace:*
         version: link:../../packages/stub-model
