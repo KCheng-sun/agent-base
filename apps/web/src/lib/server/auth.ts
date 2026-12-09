@@ -4,8 +4,8 @@ import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { auth_sessions, users } from "@agent-base/db/schema";
 import { db } from "./db";
+import { SESSION_COOKIE } from "../session-constants";
 
-export const SESSION_COOKIE = "agent_session";
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 
 export type Role = "admin" | "member";
@@ -85,6 +85,16 @@ export async function destroySession(req: Request): Promise<void> {
   if (!token) return;
   await db.delete(auth_sessions).where(eq(auth_sessions.id, sha256(token)));
 }
+
+/** 内部接口的 admin 守卫：返回用户，或一个可直接返回的 401 / 403 响应。 */
+export async function requireAdmin(req: Request): Promise<SafeUser | Response> {
+  const user = await getSessionUser(req);
+  if (!user) return Response.json({ error: "未登录" }, { status: 401 });
+  if (user.role !== "admin") return Response.json({ error: "需要管理员权限" }, { status: 403 });
+  return user;
+}
+
+export const isResponse = (v: unknown): v is Response => v instanceof Response;
 
 function cookieBase(): string[] {
   const parts = ["Path=/", "HttpOnly", "SameSite=Lax"];

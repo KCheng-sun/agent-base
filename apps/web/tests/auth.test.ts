@@ -4,7 +4,7 @@ import { GET as me } from "../src/app/api/auth/me/route";
 import { POST as login } from "../src/app/api/auth/login/route";
 import { POST as logout } from "../src/app/api/auth/logout/route";
 import { POST as setup } from "../src/app/api/auth/setup/route";
-import { cookieOf, get, post, resetDb } from "./setup";
+import { cookieOf, get, mustCookie, post, resetDb } from "./setup";
 
 const EMAIL = "admin@example.com";
 const PASSWORD = "correct-horse-battery";
@@ -59,7 +59,7 @@ describe("auth", () => {
   });
 
   it("登出后会话失效", async () => {
-    const cookie = cookieOf(await setup(post({ email: EMAIL, password: PASSWORD })));
+    const cookie = mustCookie(await setup(post({ email: EMAIL, password: PASSWORD })));
     expect((await logout(get("/api/auth/me", cookie))).status).toBe(200);
     expect((await me(get("/api/auth/me", cookie))).status).toBe(401);
   });

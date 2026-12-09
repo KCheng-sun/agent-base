@@ -49,6 +49,12 @@ export function cookieOf(res: Response, name = "agent_session"): string | null {
   return m?.[1] ? `${name}=${m[1]}` : null;
 }
 
+export function mustCookie(res: Response): string {
+  const c = cookieOf(res);
+  if (!c) throw new Error(`响应中没有会话 cookie（status ${res.status}）`);
+  return c;
+}
+
 export function get(pathname: string, cookie: string | null = null): Request {
   return new Request(`http://localhost${pathname}`, { headers: cookie ? { cookie } : {} });
 }
