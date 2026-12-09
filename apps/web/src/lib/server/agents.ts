@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { agentCreateSchema, agentUpdateSchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
@@ -21,6 +22,7 @@ export interface AgentView {
   skillIds: string[];
   policy: Record<string, unknown>;
   productionVersionId: string | null;
+  hasApiKey: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +51,7 @@ const toView = async (row: AgentRow): Promise<AgentView> => ({
   ...(await mountsOf(row.id)),
   policy: row.policy,
   productionVersionId: row.production_version_id,
+  hasApiKey: row.api_key_hash != null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -270,5 +273,47 @@ export async function rollbackAgent(agentId: string, versionId: string): Promise
     .set({ production_version_id: versionId, updated_at: new Date() })
     .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
   return getAgent(agentId);
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** 签发或重置 API key：明文只在本响应出现一次，库里只存 SHA-256。 */
+export async function issueApiKey(agentId: string): Promise<{ apiKey: string } | undefined> {
+  if (!(await getAgent(agentId))) return undefined;
+  const apiKey = `ak_${randomBytes(32).toString("base64url")}`;
+  await db
+    .update(agents)
+    .set({ api_key_hash: sha256(apiKey), updated_at: new Date() })
+    .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
+  return { apiKey };
+}
+
+export interface ResolvedAgent {
+  agent: AgentView;
+  version: { id: string; version: number; config: AgentVersionConfig };
+}
+
+/** 外部 /v1 调用入口用：按 key 解析未删除智能体与目标版本（version 钉住，缺省取生产）。 */
+export async function resolveAgentByApiKey(apiKey: string, version?: number): Promise<ResolvedAgent | null> {
+  const hash = sha256(apiKey);
+  const [row] = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.api_key_hash, hash), isNull(agents.deleted_at)));
+  if (!row?.api_key_hash) return null;
+  if (!timingSafeEqual(Buffer.from(row.api_key_hash), Buffer.from(hash))) return null; // 规范要求的常量时间比较
+  if (version === undefined && !row.production_version_id) return null; // 从未发布，草稿不可外部调用
+  const [versionRow] =
+    version === undefined
+      ? await db.select().from(agent_versions).where(eq(agent_versions.id, row.production_version_id!))
+      : await db
+          .select()
+          .from(agent_versions)
+          .where(and(eq(agent_versions.agent_id, row.id), eq(agent_versions.version, version)));
+  if (!versionRow) return null;
+  return {
+    agent: await toView(row),
+    version: { id: versionRow.id, version: versionRow.version, config: versionRow.config as AgentVersionConfig },
+  };
 }
 
