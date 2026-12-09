@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@agent-base/db";
 import { agent_tools, agents, model_providers, tool_sources, tools } from "@agent-base/db/schema";
-import { cipherFromEnv } from "@agent-base/core";
+import { cipherFromEnv, runPolicySchema } from "@agent-base/core";
 
 export interface SeedOptions {
   /** 内置示例 MCP 服务地址（compose 内为 http://example-mcp:8080/mcp） */
@@ -118,7 +118,8 @@ export async function seedExampleData(db: Db, options: SeedOptions): Promise<See
         system_prompt: "你是 Agent Base 的示例智能体，可以查询时间、回显文本并发送通知。请礼貌、简洁地回答。",
         provider_id: providerId,
         model: "chat",
-        policy: {},
+        // 与创建表单一致的默认策略（编辑表单直接展示这些数字）
+        policy: runPolicySchema.parse({}),
       })
       .returning({ id: agents.id });
     await db.insert(agent_tools).values(toolIds.map((tool_id) => ({ agent_id: agent!.id, tool_id })));

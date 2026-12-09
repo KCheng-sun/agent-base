@@ -18,12 +18,66 @@
 | 数据库 / 队列 | PostgreSQL 16 | 唯一持久层，队列用 `FOR UPDATE SKIP LOCKED`，不引入 Redis |
 | 观测 | Langfuse（自托管，OTLP 接入） | 只做 trace 存储与展示；打分逻辑在平台内 |
 
+## 自托管部署（最短路径）
+
+前提：装有 Docker 与 Compose 的单机。
+
+```bash
+# 1) 准备环境变量
+cp .env.example .env
+#    必填四项（openssl rand -base64 32 生成）：
+#    MASTER_KEY            # 密钥加密主密钥
+#    WORKER_INTERNAL_TOKEN # worker 内部事件流令牌
+#    NEXTAUTH_SECRET       # Langfuse 登录会话
+#    LANGFUSE_SALT         # Langfuse 数据加盐
+
+# 2) 一条命令拉起全部组件
+docker compose up -d
+```
+
+首次启动会自动：建库并迁移 schema → 种入示例（示例供应商占位、示例 MCP 源与 3 个工具、挂载它们的「示例智能体」草稿，幂等可安全重启）。
+
+```text
+# 3) 打开 http://localhost:3000 —— 首次访问进入初始化页，创建管理员账号
+```
+
+跑通第一次运行（页面四步）：
+
+1. **模型供应商**页新建供应商：填真实 Base URL、API Key，添加一个模型（记下模型 ID）；
+2. **智能体**列表进入「示例智能体」→ 编辑草稿：选刚建的供应商与模型 → 保存 → **发布**；
+3. 详情页点 **签发 API key**（只显示一次，立即保存）；
+4. 外部发起运行并查询：
+
+```bash
+AGENT_ID=<详情页 URL 里的 id>
+KEY=<刚签发的 ak_ 开头 key>
+
+curl -s -X POST http://localhost:3000/v1/agents/$AGENT_ID/runs \
+  -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"message": "你好"}'
+# → {"run_id":"…"}
+
+curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
+# → 状态 / 最终输出 / 失败原因 / 步数 / token
+```
+
+查看运行过程：平台「运行记录」页有指标与逐步时间线；同一智能体可在 **Playground** 里对话调试（流式文本 + 步骤折叠）。
+
+启用 trace（可选）：打开 http://localhost:3001（Langfuse，首次注册管理员）→ Settings → API Keys 生成密钥，然后在 `.env` 填：
+
+```text
+LANGFUSE_OTLP_ENDPOINT=http://langfuse:3000/api/public/otel
+LANGFUSE_PUBLIC_KEY=pk-lf-…
+LANGFUSE_SECRET_KEY=sk-lf-…
+```
+
+`docker compose up -d worker` 重启后生效；导出失败只记日志，不影响运行。
+
 ## 本地开发
 
 ```bash
 docker compose up -d postgres     # Postgres 16 + 测试库
 pnpm install
-pnpm -r typecheck && pnpm -r test
+pnpm -r typecheck && pnpm -r test   # 单测/集成测试（需要 .env 里的 TEST_DATABASE_URL 与 MASTER_KEY）
+pnpm --filter @agent-base/web test:e2e   # Playwright（需要 DATABASE_URL/MASTER_KEY，桩模型由 spec 内置）
 ```
-
-（更多启动步骤随实现补充。）
