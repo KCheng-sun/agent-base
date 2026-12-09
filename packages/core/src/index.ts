@@ -2,5 +2,6 @@
 export * from "./crypto";
 export * from "./model-client";
 export * from "./tools/http-tool-executor";
+export * from "./tools/mcp-client";
 export * from "./ai-sdk-model-client";
 export * from "./schemas";

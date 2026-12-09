@@ -26,11 +26,11 @@
 - [x] 4.3 `ModelClient` 与 `ToolExecutor` 接口（design D6）及 AI SDK 实现（openai-compatible / anthropic / openai 三类）；验证测试：对桩发起调用返回文本与 token 用量，不合法的 provider 类型报错
 - [x] 4.4 供应商 CRUD 接口：admin 限定、必填校验、密钥加密与掩码、删除保护（被草稿引用时拒绝并列出）；验证集成测试覆盖 spec 全部场景
 - [x] 4.5 "测试连接"（最小请求）；验证测试：对桩成功返回、桩返回 401 时返回鉴权失败
-- [ ] 4.6 供应商配置页（列表、表单、掩码、测试连接）；验证 e2e：member 访问被拒，admin 创建后列表出现该供应商且密钥为掩码
+- [x] 4.6 供应商配置页（列表、表单、掩码、测试连接）；验证 e2e：member 访问被拒，admin 创建后列表出现该供应商且密钥为掩码
 
 ## 5. 工具注册（spec: tools）
 
-- [ ] 5.1 HTTP 工具执行器（方法 / URL / 请求头、参数放 body 或 query、超时、凭证解密）；验证单元测试：对本地 http 夹具验证 body / query 两种放置、非法参数不发出请求、超时中止
+- [x] 5.1 HTTP 工具执行器（方法 / URL / 请求头、参数放 body 或 query、超时、凭证解密）；验证单元测试：对本地 http 夹具验证 body / query 两种放置、非法参数不发出请求、超时中止
 - [ ] 5.2 内置示例 MCP server（`apps/example-mcp`，HTTP 传输，至少两个工具，其中一个为"发送通知"）与 MCP 工具源注册 / 发现（HTTP 与 SSE）；验证测试：连接示例 server 列出工具及 schema，连不上的地址注册失败并返回连接错误
 - [ ] 5.3 工具 CRUD：JSON Schema 校验、`sensitive` 标记、凭证加密与掩码、删除保护（草稿引用拒绝、仅已发布版本引用时允许删除）；验证集成测试覆盖 spec 全部场景
 - [ ] 5.4 工具库页面（列表、注册 MCP 源 / HTTP 工具表单、sensitive 开关）；验证 e2e：注册示例 MCP 源后工具出现，标记 sensitive 后刷新仍为 sensitive
