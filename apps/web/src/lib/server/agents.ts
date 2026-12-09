@@ -1,13 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
-import type { agentCreateSchema, agentUpdateSchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
+import type { agentCreateSchema, agentUpdateSchema, runPolicySchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
 import { agent_skills, agent_tools, agent_versions, agents, skills, tools } from "@agent-base/db/schema";
 import { db } from "./db";
 
 export type AgentCreate = z.infer<typeof agentCreateSchema>;
 export type AgentUpdate = z.infer<typeof agentUpdateSchema>;
 type AgentRow = typeof agents.$inferSelect;
+export type RunPolicy = z.infer<typeof runPolicySchema>;
 
 export interface AgentView {
   id: string;
@@ -20,7 +21,7 @@ export interface AgentView {
   fallbackModel: string | null;
   toolIds: string[];
   skillIds: string[];
-  policy: Record<string, unknown>;
+  policy: RunPolicy;
   productionVersionId: string | null;
   hasApiKey: boolean;
   createdAt: Date;
@@ -49,7 +50,7 @@ const toView = async (row: AgentRow): Promise<AgentView> => ({
   fallbackProviderId: row.fallback_provider_id,
   fallbackModel: row.fallback_model,
   ...(await mountsOf(row.id)),
-  policy: row.policy,
+  policy: row.policy as RunPolicy,
   productionVersionId: row.production_version_id,
   hasApiKey: row.api_key_hash != null,
   createdAt: row.created_at,

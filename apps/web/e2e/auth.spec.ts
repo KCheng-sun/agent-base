@@ -15,7 +15,7 @@ test("未登录访问 / 跳到登录页，创建首个管理员后进入智能�
   await page.getByRole("button", { name: "创建管理员" }).click();
 
   await expect(page).toHaveURL(/\/agents/);
-  await expect(page.getByRole("heading", { name: "智能体" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "智能体", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
 });
 
