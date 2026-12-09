@@ -7,7 +7,10 @@ const NAV = [
   { href: "/agents", label: "智能体" },
   { href: "/runs", label: "运行记录" },
 ];
-const ADMIN_NAV = [{ href: "/model-providers", label: "模型供应商" }];
+const ADMIN_NAV = [
+  { href: "/model-providers", label: "模型供应商" },
+  { href: "/tools", label: "工具库" },
+];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
