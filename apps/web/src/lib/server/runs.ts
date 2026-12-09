@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
-import { agents, runs } from "@agent-base/db/schema";
+import { agents, run_steps, runs } from "@agent-base/db/schema";
 
 export interface RunListItem {
   id: string;
@@ -111,5 +111,75 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
       finishedAt: r.finishedAt,
     })),
     metrics,
+  };
+}
+
+export interface RunStepItem {
+  seq: number;
+  type: string;
+  startedAt: Date;
+  durationMs: number;
+  tokens: Record<string, number> | null;
+  model: string | null;
+  input: unknown;
+  output: unknown;
+  error: string | null;
+}
+
+export interface RunDetail {
+  run: RunListItem & { tokens: number | null };
+  steps: RunStepItem[];
+}
+
+export async function getRun(runId: string): Promise<RunDetail | null> {
+  const [row] = await db
+    .select({
+      id: runs.id,
+      agentId: runs.agent_id,
+      agentName: agents.name,
+      mode: runs.mode,
+      status: runs.status,
+      input: runs.input,
+      finalOutput: runs.final_output,
+      failureReason: runs.failure_reason,
+      tokenUsage: runs.token_usage,
+      executionMs: runs.execution_ms,
+      createdAt: runs.created_at,
+      finishedAt: runs.finished_at,
+      pendingApproval: runs.pending_approval,
+    })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agent_id))
+    .where(eq(runs.id, runId));
+  if (!row) return null;
+  const listed: RunListItem = {
+    id: row.id,
+    agentId: row.agentId,
+    agentName: row.agentName,
+    mode: row.mode,
+    status: row.status,
+    input: row.input,
+    finalOutput: row.finalOutput,
+    failureReason: row.failureReason,
+    tokens: (row.tokenUsage as { totalTokens?: number } | null)?.totalTokens ?? null,
+    executionMs: row.executionMs,
+    stepCount: 0,
+    createdAt: row.createdAt,
+    finishedAt: row.finishedAt,
+  };
+  const stepRows = await db.select().from(run_steps).where(eq(run_steps.run_id, runId)).orderBy(asc(run_steps.seq));
+  return {
+    run: listed,
+    steps: stepRows.map((r) => ({
+      seq: r.seq,
+      type: r.type,
+      startedAt: r.started_at,
+      durationMs: r.duration_ms,
+      tokens: (r.tokens ?? null) as Record<string, number> | null,
+      model: r.model,
+      input: r.input,
+      output: r.output,
+      error: r.error,
+    })),
   };
 }
