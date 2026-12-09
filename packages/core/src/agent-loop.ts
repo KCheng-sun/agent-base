@@ -1,5 +1,6 @@
 import Ajv from "ajv";
-import type { Message, ModelRef, ModelClient, TokenUsage, ToolCall, ToolDefinition, ToolExecutor, ToolResult } from "./model-client.ts";
+import type { Message, ModelRef, ModelClient, ModelTurn, TokenUsage, ToolCall, ToolDefinition, ToolExecutor, ToolResult } from "./model-client.ts";
+import { ModelError } from "./model-client.ts";
 import type { runPolicySchema } from "./schemas.ts";
 import type { z } from "zod";
 
@@ -93,16 +94,21 @@ function unresolvedToolCalls(messages: Message[]): ToolCall[] | null {
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant" || last.toolCalls.length === 0) return null;
   const callIds = new Set(last.toolCalls.map((c) => c.id));
-  // 历史里已存在的 tool 结果
   for (const m of messages) {
     if (m.role === "tool" && callIds.has(m.toolCallId)) return null;
   }
   return last.toolCalls;
 }
 
+/** 模型重试的指数退避：100ms 起、封顶 5s。 */
+const backoffDelay = (attempt: number) => Math.min(100 * 2 ** (attempt - 1), 5_000);
+
+/** 连续工具失败上限（agent-runtime spec「工具错误回喂模型」）。 */
+const MAX_CONSECUTIVE_TOOL_FAILURES = 3;
+
 /**
- * 规划循环主体（agent-runtime spec「规划循环」）：
- * 模型 → 工具 → 结果 → 模型 → 最终回答；每步写 store；从持久化状态恢复未决工具调用。
+ * 规划循环主体（agent-runtime spec）：模型 → 工具 → 结果 → 模型 → 最终回答；
+ * 每步写 store；从持久化状态恢复未决工具调用；运行策略（步数/超时/重试/备选/连续失败/预算）全部在此强制。
  */
 export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
   const persisted = await input.store.load();
@@ -124,6 +130,27 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
     return record;
   };
 
+  let executionMs = 0; // 实际执行时长：只累计模型/工具调用本身，退避与审批等待不计
+  let modelTurnCount = 0;
+  let totalTokens = 0;
+  let consecutiveToolFailures = 0;
+  let activeModel = input.model;
+  let usingFallback = false;
+  let retries = 0;
+
+  const outcome = (status: RunStatus, failureReason: string | null, finalOutput: string | null): RunOutcome => ({
+    status,
+    finalOutput,
+    failureReason,
+    steps,
+    messages,
+  });
+
+  const fail = async (reason: string): Promise<RunOutcome> => {
+    await input.store.setStatus("failed", { failureReason: reason });
+    return outcome("failed", reason, null);
+  };
+
   await input.store.setStatus("running");
 
   // 恢复路径：上次中断在「模型已请求工具但未执行」
@@ -132,6 +159,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
   for (;;) {
     if (pending) {
       for (const call of pending) {
+        if (input.policy.timeoutMs > 0 && executionMs > input.policy.timeoutMs) return fail("timeout");
         const toolStart = new Date();
         const t0 = Date.now();
         // 步骤先写 tool_call 再执行（design 风险条目：恢复可见）
@@ -149,22 +177,46 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
 
         const tool = input.tools.find((t) => t.name === call.name);
         let result: ToolResult;
+        let executionFailure = false; // 执行失败（不含参数校验回喂）计入连续失败
         if (!tool) {
           result = { ok: false, error: `未知工具: ${call.name}` };
+          executionFailure = true;
         } else {
           const invalid = validateToolArgs(tool.inputSchema, call.args);
-          result = invalid
-            ? { ok: false, error: invalid }
-            : await input.toolExecutor.execute(tool, call.args, {
-                timeoutMs: input.policy.perToolTimeoutMs,
-                signal: input.signal,
-              });
+          if (invalid) {
+            result = { ok: false, error: invalid };
+          } else {
+            // 工具超时：race + 中止信号；胜出后清掉计时器避免误中止
+            const controller = new AbortController();
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeoutMs = input.policy.perToolTimeoutMs;
+            try {
+              const raced = await Promise.race([
+                input.toolExecutor.execute(tool, call.args, { timeoutMs, signal: controller.signal }),
+                new Promise<"timeout">((resolve) => {
+                  timer = setTimeout(() => {
+                    controller.abort();
+                    resolve("timeout");
+                  }, timeoutMs);
+                }),
+              ]);
+              result =
+                raced === "timeout"
+                  ? { ok: false, error: `工具超时（${timeoutMs}ms）` }
+                  : raced;
+            } catch (e) {
+              result = { ok: false, error: e instanceof Error ? e.message : String(e) };
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+            executionFailure = !result.ok;
+          }
         }
-        const durationMs = Date.now() - t0;
+        executionMs += Date.now() - t0;
         const toolResultStep = saveStep({
           type: "tool_result",
           startedAt: new Date(),
-          durationMs,
+          durationMs: Date.now() - t0,
           input: { name: call.name },
           output: result.ok ? result.content : null,
           error: result.ok ? null : result.error,
@@ -180,48 +232,100 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
           isError: !result.ok,
         });
         await input.store.saveMessages(messages);
+
+        if (result.ok) {
+          consecutiveToolFailures = 0;
+        } else if (executionFailure) {
+          consecutiveToolFailures += 1;
+          if (consecutiveToolFailures >= MAX_CONSECUTIVE_TOOL_FAILURES) return fail("repeated_tool_failures");
+        }
       }
       pending = null;
       continue;
     }
 
-    const startedAt = new Date();
-    const t0 = Date.now();
-    const turn = await input.modelClient.complete({
-      model: input.model,
-      messages,
-      tools: modelTools,
-      signal: input.signal,
-    });
-    const modelStep = saveStep({
-      type: "model_call",
-      startedAt,
-      durationMs: Date.now() - t0,
-      input: { messageCount: messages.length },
-      output: { content: turn.content, toolCalls: turn.toolCalls.map((c) => ({ id: c.id, name: c.name, args: c.args })) },
-      error: null,
-      tokens: turn.usage,
-      model: input.model.model,
-    });
-    await input.store.saveStep(modelStep);
-    messages.push({ role: "assistant", content: turn.content, toolCalls: turn.toolCalls });
-    await input.store.saveMessages(messages);
-
-    if (turn.toolCalls.length === 0) {
+    // 模型调用（含重试与备选切换）
+    const modelTurn = await callModelWithRetry();
+    if (modelTurn === "timeout") return fail("timeout");
+    if (modelTurn === null) return fail("model_error");
+    if (input.policy.tokenBudget !== null && totalTokens > input.policy.tokenBudget) return fail("budget_exceeded");
+    if (modelTurn.toolCalls.length === 0) {
       const finalStep = saveStep({
         type: "final",
         startedAt: new Date(),
         durationMs: 0,
         input: null,
-        output: turn.content,
+        output: modelTurn.content,
         error: null,
         tokens: null,
-        model: null,
+        model: activeModel.model,
       });
       await input.store.saveStep(finalStep);
-      await input.store.setStatus("succeeded", { finalOutput: turn.content });
-      return { status: "succeeded", finalOutput: turn.content, failureReason: null, steps, messages };
+      await input.store.setStatus("succeeded", { finalOutput: modelTurn.content });
+      return outcome("succeeded", null, modelTurn.content);
     }
-    pending = turn.toolCalls;
+    if (modelTurnCount > input.policy.maxSteps) return fail("step_limit_exceeded");
+    pending = modelTurn.toolCalls;
+  }
+
+  async function callModelWithRetry(): Promise<ModelTurn | null | "timeout"> {
+    for (;;) {
+      if (input.policy.timeoutMs > 0 && executionMs > input.policy.timeoutMs) return "timeout";
+      const startedAt = new Date();
+      const t0 = Date.now();
+      try {
+        const turn = await input.modelClient.complete({
+          model: activeModel,
+          messages,
+          tools: modelTools,
+          signal: input.signal,
+        });
+        executionMs += Date.now() - t0;
+        retries = 0;
+        modelTurnCount += 1;
+        totalTokens += turn.usage.totalTokens;
+        const modelStep = saveStep({
+          type: "model_call",
+          startedAt,
+          durationMs: Date.now() - t0,
+          input: { messageCount: messages.length },
+          output: { content: turn.content, toolCalls: turn.toolCalls.map((c) => ({ id: c.id, name: c.name, args: c.args })) },
+          error: null,
+          tokens: turn.usage,
+          model: activeModel.model,
+        });
+        await input.store.saveStep(modelStep);
+        messages.push({ role: "assistant", content: turn.content, toolCalls: turn.toolCalls });
+        await input.store.saveMessages(messages);
+        return turn;
+      } catch (e) {
+        executionMs += Date.now() - t0;
+        const message = e instanceof Error ? e.message : String(e);
+        const errorStep = saveStep({
+          type: "model_call",
+          startedAt,
+          durationMs: Date.now() - t0,
+          input: { messageCount: messages.length },
+          output: null,
+          error: message,
+          tokens: null,
+          model: activeModel.model,
+        });
+        await input.store.saveStep(errorStep);
+        const retryable = e instanceof ModelError && e.retryable;
+        if (retryable && retries < input.policy.maxRetries) {
+          retries += 1;
+          await new Promise((r) => setTimeout(r, backoffDelay(retries)));
+          continue;
+        }
+        if (retryable && input.fallbackModel && !usingFallback) {
+          activeModel = input.fallbackModel; // 该次及后续模型调用使用备选；只切一次
+          usingFallback = true;
+          retries = 0;
+          continue;
+        }
+        return null;
+      }
+    }
   }
 }
