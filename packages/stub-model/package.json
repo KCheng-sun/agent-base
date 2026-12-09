@@ -1,0 +1,22 @@
+{
+  "name": "@agent-base/stub-model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "stub-model": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "5",
+    "vitest": "^5.1.2"
+  }
+}
