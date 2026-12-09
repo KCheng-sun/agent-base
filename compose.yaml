@@ -19,5 +19,121 @@ services:
       timeout: 3s
       retries: 30
 
+  # Langfuse v2（自托管，仅 trace；失败只记日志不影响运行 D8）
+  langfuse:
+    image: langfuse/langfuse:2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/langfuse
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?请在 .env 设置 NEXTAUTH_SECRET}
+      SALT: ${LANGFUSE_SALT:?请在 .env 设置 LANGFUSE_SALT}
+      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL:-http://localhost:${LANGFUSE_PORT:-3001}}
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "${LANGFUSE_PORT:-3001}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/public/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # 一次性迁移：advisory lock 下按序应用，失败（非 0 退出）阻止 web/worker 启动
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &app_env
+      DATABASE_URL: postgres://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/${POSTGRES_DB:-agent_base}
+      MASTER_KEY: ${MASTER_KEY:?请在 .env 设置 MASTER_KEY（openssl rand -base64 32）}
+    command: ["pnpm", "--filter", "@agent-base/worker", "exec", "tsx", "src/migrate-cli.ts"]
+    restart: "no"
+
+  # 首启种子：示例 MCP 源 + 示例智能体草稿（幂等，不存在同名才种）
+  seed:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment: *app_env
+    command: ["pnpm", "--filter", "@agent-base/worker", "exec", "tsx", "src/seed-cli.ts"]
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    environment:
+      <<: *app_env
+      # Playground SSE 代理到 worker 内部事件流
+      WORKER_URL: http://worker:9200
+      WORKER_INTERNAL_TOKEN: ${WORKER_INTERNAL_TOKEN:?请在 .env 设置 WORKER_INTERNAL_TOKEN}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/login"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    environment:
+      <<: *app_env
+      # 轮询 / 心跳 / 回收（生产默认值，可在 .env 覆盖）
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      WORKER_HEARTBEAT_INTERVAL_MS: ${WORKER_HEARTBEAT_INTERVAL_MS:-5000}
+      WORKER_RECLAIM_THRESHOLD_MS: ${WORKER_RECLAIM_THRESHOLD_MS:-60000}
+      # 内部 SSE 事件服务器（web 代理与健康检查）
+      WORKER_EVENTS_PORT: "9200"
+      WORKER_INTERNAL_TOKEN: ${WORKER_INTERNAL_TOKEN:?请在 .env 设置 WORKER_INTERNAL_TOKEN}
+      # Langfuse trace 导出（未配置则不启用；导出失败只记日志）
+      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header=\"x-internal-token: $${WORKER_INTERNAL_TOKEN}\" http://localhost:9200/internal/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # 内置示例 MCP server（种子工具源指向它）
+  example-mcp:
+    build:
+      context: .
+      dockerfile: apps/example-mcp/Dockerfile
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/mcp"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
 volumes:
   pgdata:

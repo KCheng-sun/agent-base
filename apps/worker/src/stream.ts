@@ -75,11 +75,15 @@ async function handleEvents(req: IncomingMessage, res: ServerResponse, db: Db, p
 export function createRunEventServer(options: RunEventServerOptions): Server {
   const { db, internalToken, pollIntervalMs = 250 } = options;
   return createServer((req, res) => {
-    if (req.method !== "GET" || !req.url?.includes("/internal/runs/")) {
+    if (req.method !== "GET" || !req.url?.includes("/internal/")) {
       res.writeHead(404).end();
       return;
     }
-    if (!internalToken || req.headers["x-internal-token"] !== internalToken) {
+    if (req.url === "/internal/health") {
+      res.writeHead(200).end("ok");
+      return;
+    }
+    if (!req.url.includes("/internal/runs/") || !internalToken || req.headers["x-internal-token"] !== internalToken) {
       res.writeHead(401).end();
       return;
     }

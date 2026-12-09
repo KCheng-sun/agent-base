@@ -176,6 +176,12 @@ describe("worker 内部 SSE 流", () => {
     expect(events.some((e) => e.event === "delta" && e.data["text"] === "好了。")).toBe(true);
   });
 
+  it("健康检查端点：200", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/internal/health`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("ok");
+  });
+
   it("内部 token 不对：401", async () => {
     const res = await fetch(`http://127.0.0.1:${port}/internal/runs/${randomUUID()}/events`, {
       headers: { "x-internal-token": "wrong" },
