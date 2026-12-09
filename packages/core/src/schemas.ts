@@ -51,6 +51,44 @@ export const skillCreateSchema = z.object({
 
 export const skillUpdateSchema = skillCreateSchema.partial();
 
+/** 运行策略：草稿存 agents.policy，发布时并入版本快照。 */
+export const runPolicySchema = z.object({
+  maxSteps: z.number().int().min(1).max(1000).default(20),
+  timeoutMs: z.number().int().min(1000).max(3_600_000).default(300_000),
+  perToolTimeoutMs: z.number().int().min(100).max(600_000).default(60_000),
+  maxRetries: z.number().int().min(0).max(10).default(3),
+  tokenBudget: z.number().int().positive().nullable().default(null), // null = 不限
+});
+
+export const agentCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(2000).default(""),
+  systemPrompt: z.string().max(100_000).default(""),
+  providerId: z.string().uuid(),
+  model: z.string().min(1).max(200),
+  fallbackProviderId: z.string().uuid().nullable().default(null),
+  fallbackModel: z.string().min(1).max(200).nullable().default(null),
+  toolIds: z.array(z.string().uuid()).max(50).default([]),
+  skillIds: z.array(z.string().uuid()).max(50).default([]),
+  policy: runPolicySchema.prefault({}),
+});
+
+/** 编辑时全部字段可省略（省略=不改）；数组与策略整体替换，不与库里的旧值合并。 */
+export const agentUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    description: z.string().trim().max(2000),
+    systemPrompt: z.string().max(100_000),
+    providerId: z.string().uuid(),
+    model: z.string().min(1).max(200),
+    fallbackProviderId: z.string().uuid().nullable(),
+    fallbackModel: z.string().min(1).max(200).nullable(),
+    toolIds: z.array(z.string().uuid()).max(50),
+    skillIds: z.array(z.string().uuid()).max(50),
+    policy: runPolicySchema,
+  })
+  .partial();
+
 const metaAjv = new Ajv();
 
 /** inputSchema 必须是运行时可编译的合法 JSON Schema（draft-07 兼容子集）。 */
