@@ -4,6 +4,7 @@ import type { AgentVersionConfig, LoopTool, Message, ModelClient, ModelRef, RunO
 import type { Db } from "@agent-base/db";
 import { agent_versions, model_providers, runs } from "@agent-base/db/schema";
 import { PostgresRunStore, RunTakenOverError } from "./run-store";
+import { withRunSpan, wrapRunStoreForTracing, wrapToolExecutorForTracing, type SpanContextLike } from "./tracing";
 
 export interface ClaimedRunHandle {
   id: string;
@@ -13,6 +14,7 @@ export interface ClaimedRunHandle {
 
 /** 解析后的运行装配：版本快照/草稿快照 → 循环输入（凭证在此解密，design D5/D7）。 */
 interface RunAssembly {
+  mode: string;
   model: ModelRef;
   fallbackModel: ModelRef | null;
   systemPrompt: string;
@@ -71,6 +73,7 @@ async function resolveRun(
   return {
     config,
     assembly: {
+    mode: run.mode,
     model: model.model,
     fallbackModel,
     systemPrompt: buildSystemPrompt(config.systemPrompt, config.skills),
@@ -91,7 +94,7 @@ async function resolveRun(
 
 /** 模型客户端与工具执行器的装配工厂：生产 index.ts 装真实实现，测试装 Fake。 */
 export interface RunnerDeps {
-  createModelClient(config: AgentVersionConfig): ModelClient;
+  createModelClient(config: AgentVersionConfig, info: { runId: string; mode: string }): ModelClient;
   createToolExecutor(config: AgentVersionConfig): Promise<ToolExecutor>;
 }
 
@@ -111,21 +114,23 @@ export async function processClaimedRun({
   const store = new PostgresRunStore(db, run.id, run.claimToken);
   try {
     const { config, assembly } = await resolveRun(db, run.id, cipher);
-    const modelClient = deps.createModelClient(config);
+    const modelClient = deps.createModelClient(config, { runId: run.id, mode: assembly.mode });
     const toolExecutor = await deps.createToolExecutor(config);
-    const outcome = await runAgentLoop({
-      model: assembly.model,
-      fallbackModel: assembly.fallbackModel,
-      systemPrompt: assembly.systemPrompt,
-      userMessage: assembly.userMessage,
-      tools: assembly.tools,
-      policy: assembly.policy,
-      contextWindow: assembly.contextWindow,
-      approvedToolCallIds: assembly.approvedToolCallIds,
-      modelClient,
-      toolExecutor,
-      store,
-    });
+    const outcome = await withRunSpan({ runId: run.id, mode: assembly.mode }, async (parent: SpanContextLike | null) =>
+      runAgentLoop({
+        model: assembly.model,
+        fallbackModel: assembly.fallbackModel,
+        systemPrompt: assembly.systemPrompt,
+        userMessage: assembly.userMessage,
+        tools: assembly.tools,
+        policy: assembly.policy,
+        contextWindow: assembly.contextWindow,
+        approvedToolCallIds: assembly.approvedToolCallIds,
+        modelClient,
+        toolExecutor: wrapToolExecutorForTracing(toolExecutor, run.id, parent),
+        store: wrapRunStoreForTracing(store, run.id, parent),
+      }),
+    );
     // token 用量汇总（终态后写；接管竞态下静默放弃）
     if (outcome.status === "succeeded" || outcome.status === "failed") {
       const usage = outcome.steps.reduce(

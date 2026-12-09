@@ -7,6 +7,7 @@ import {
   jsonSchema,
   type LanguageModel,
   type ModelMessage,
+  type Telemetry,
 } from "ai";
 import {
   ModelError,
@@ -81,7 +82,14 @@ function toModelError(e: unknown): ModelError {
   return new ModelError(`模型调用失败：${(e as Error)?.message ?? String(e)}`, false);
 }
 
+export interface AiSdkModelClientOptions {
+  /** v7 telemetry：集成（如 worker 的 OTel 桥）与 functionId。 */
+  telemetry?: { functionId?: string; integrations?: Telemetry[] };
+}
+
 export class AiSdkModelClient implements ModelClient {
+  constructor(private readonly options?: AiSdkModelClientOptions) {}
+
   async complete(input: CompleteInput): Promise<ModelTurn> {
     const { model, messages, tools, signal } = input;
     const languageModel = createLanguageModel(model.provider, model.model);
@@ -91,6 +99,9 @@ export class AiSdkModelClient implements ModelClient {
     const { instructions, messages: modelMessages } = splitInstructions(messages);
     try {
       const result = await generateText({
+        ...(this.options?.telemetry
+          ? { telemetry: { isEnabled: true, functionId: this.options.telemetry.functionId, integrations: this.options.telemetry.integrations } }
+          : {}),
         model: languageModel,
         instructions,
         messages: modelMessages,

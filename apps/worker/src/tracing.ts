@@ -1,0 +1,208 @@
+import * as otelApi from "@opentelemetry/api";
+import type { Span, SpanContext } from "@opentelemetry/api";
+import type { SpanExporter, ReadableSpan } from "@opentelemetry/sdk-trace-base";
+import { BasicTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
+import type { RunStatus, RunStore, StepRecord, ToolExecutor, ToolDefinition, ToolResult } from "@agent-base/core";
+import type { Telemetry } from "ai";
+
+/**
+ * 运行追踪（design D8）：OTLP/JSON 发往 Langfuse 自托管端点（Basic Auth = 公钥/私钥）。
+ * `trace.id` = run id（Langfuse 归组 trace 的约定）；导出失败只记日志，
+ * `run_steps` 才是事实来源。未配置端点时全部为直通透传，零开销。
+ */
+
+interface CurrentTracing {
+  provider: BasicTracerProvider;
+  tracer: ReturnType<BasicTracerProvider["getTracer"]>;
+}
+
+let current: CurrentTracing | null = null;
+
+/** OTLP/JSON HTTP exporter：不重试；任何失败只记日志（run_steps 才是事实来源）。 */
+class OtlpJsonHttpExporter implements SpanExporter {
+  constructor(
+    private readonly url: string,
+    private readonly headers: Record<string, string>,
+  ) {}
+  async export(spans: ReadableSpan[], resultCallback: (result: { code: number; error?: Error }) => void): Promise<void> {
+    try {
+      const body = JsonTraceSerializer.serializeRequest(spans) ?? Buffer.alloc(0);
+      const res = await fetch(this.url, {
+        method: "POST",
+        headers: { ...this.headers, "content-type": "application/json" },
+        body: Buffer.from(body),
+      });
+      if (!res.ok) {
+        console.error(`[worker] OTLP trace 导出失败（运行不受影响）：HTTP ${res.status}`);
+        resultCallback({ code: 1 });
+        return;
+      }
+      resultCallback({ code: 0 });
+    } catch (e) {
+      console.error("[worker] OTLP trace 导出失败（运行不受影响）:", (e as Error).message);
+      resultCallback({ code: 1, error: e as Error });
+    }
+  }
+  async shutdown(): Promise<void> {}
+  async forceFlush(): Promise<void> {}
+}
+
+export interface InstallTracingOptions {
+  /** Langfuse OTLP 端点，如 http://langfuse:3000/api/public/otel/v1/traces；缺省 = 不启用。 */
+  endpoint?: string;
+  /** Basic Auth 值（base64(公钥:私钥)）。 */
+  basicAuth?: string;
+  /** 测试用：缩短 BatchSpanProcessor 的导出间隔。 */
+  scheduledDelayMillis?: number;
+}
+
+export function installTracing(opts: InstallTracingOptions): void {
+  void shutdownTracing();
+  if (!opts.endpoint) return;
+  const exporter = new OtlpJsonHttpExporter(
+    opts.endpoint,
+    opts.basicAuth ? { authorization: `Basic ${opts.basicAuth}` } : {},
+  );
+  const provider = new BasicTracerProvider({
+    spanProcessors: [new BatchSpanProcessor(exporter, { scheduledDelayMillis: opts.scheduledDelayMillis ?? 5000 })],
+  });
+  current = { provider, tracer: provider.getTracer("agent-base.worker") };
+}
+
+export function tracingEnabled(): boolean {
+  return current !== null;
+}
+
+export async function flushTracing(): Promise<void> {
+  // 导出失败不得影响运行（D8）；失败已由 exporter 记日志
+  await current?.provider.forceFlush().catch(() => {});
+}
+
+export async function shutdownTracing(): Promise<void> {
+  if (!current) return;
+  const c = current;
+  current = null;
+  await c.provider.shutdown().catch(() => {});
+}
+
+const runAttrs = (runId: string, extra: Record<string, string | number> = {}): Record<string, string | number> => ({
+  "trace.id": runId,
+  "run.id": runId,
+  ...extra,
+});
+
+/** sdk 2.x 从 context 取 parent（忽略 options.parent），这里显式挂 parent SpanContext。 */
+function childSpan(name: string, runId: string, parent: SpanContext | null, attrs: Record<string, string | number>): Span {
+  const tracer = current!.tracer;
+  const ctx = parent ? otelApi.trace.setSpan(otelApi.ROOT_CONTEXT, otelApi.trace.wrapSpanContext(parent)) : undefined;
+  return tracer.startSpan(name, { attributes: runAttrs(runId, attrs) }, ctx);
+}
+
+export type SpanContextLike = SpanContext | null;
+
+/** 运行整体 span：结束后以 run.id 落 Langfuse trace。父 span context 供步骤/工具 span 挂靠。 */
+export async function withRunSpan<T>(
+  attrs: { runId: string; mode: string; agentName?: string },
+  fn: (parent: SpanContextLike) => Promise<T>,
+): Promise<T> {
+  if (!current) return fn(null);
+  const span = current.tracer.startSpan("agent_run", {
+    attributes: runAttrs(attrs.runId, { "run.mode": attrs.mode, ...(attrs.agentName ? { "agent.name": attrs.agentName } : {}) }),
+  });
+  try {
+    return await fn(span.spanContext());
+  } catch (e) {
+    span.recordException(e as Error);
+    span.setStatus({ code: 2 /* ERROR */, message: (e as Error).message });
+    throw e;
+  } finally {
+    span.end();
+  }
+}
+
+/** 每个 run_steps 持久化步骤一条 span（平台侧事实来源的镜像）。 */
+export function wrapRunStoreForTracing(store: RunStore, runId: string, parent: SpanContext | null): RunStore {
+  if (!current) return store;
+  const tracer = current.tracer;
+  return {
+    saveStep: async (step: StepRecord) => {
+      const span = childSpan("run_step", runId, parent, {
+        "step.seq": step.seq,
+        "step.type": step.type,
+        ...(step.model ? { "step.model": step.model } : {}),
+        ...(step.tokens?.totalTokens !== undefined ? { "step.tokens": step.tokens.totalTokens } : {}),
+        ...(step.error ? { "step.error": step.error } : {}),
+      });
+      span.end(step.startedAt.getTime() + step.durationMs);
+      await store.saveStep(step);
+    },
+    saveMessages: (messages) => store.saveMessages(messages),
+    setStatus: async (status: RunStatus, opts?: Parameters<RunStore["setStatus"]>[1]) => {
+      if (status === "succeeded" || status === "failed") {
+        childSpan("run_terminal", runId, parent, {
+          "run.status": status,
+          ...(opts?.failureReason ? { "run.failure_reason": opts.failureReason } : {}),
+        }).end();
+      }
+      await store.setStatus(status, opts);
+    },
+    load: () => store.load(),
+  };
+}
+
+/** 每次工具执行一条 span（含失败）。 */
+export function wrapToolExecutorForTracing(executor: ToolExecutor, runId: string, parent: SpanContext | null): ToolExecutor {
+  if (!current) return executor;
+  const tracer = current.tracer;
+  return {
+    async execute(tool: ToolDefinition, args: Record<string, unknown>, opts: { timeoutMs: number; signal?: AbortSignal }): Promise<ToolResult> {
+      const span = childSpan("tool_execution", runId, parent, { "tool.name": tool.name });
+      try {
+        const result = await executor.execute(tool, args, opts);
+        if (!result.ok) span.setStatus({ code: 2, message: result.error });
+        return result;
+      } catch (e) {
+        span.recordException(e as Error);
+        span.setStatus({ code: 2, message: (e as Error).message });
+        throw e;
+      } finally {
+        span.end();
+      }
+    },
+  };
+}
+
+/** AI SDK v7 telemetry integration：模型调用生命周期 → span。 */
+export function modelCallTelemetry(runId: string): Telemetry {
+  const spans = new Map<string, Span>();
+  const start = (callId: string, model: string | undefined, provider: string | undefined): Span | null => {
+    if (!current) return null;
+    const span = current.tracer.startSpan("ai.model_call", {
+      attributes: runAttrs(runId, { ...(model ? { "gen_ai.model": model } : {}), ...(provider ? { "gen_ai.provider": provider } : {}) }),
+    });
+    spans.set(callId, span);
+    return span;
+  };
+  return {
+    onLanguageModelCallStart(event) {
+      const ev = event as unknown as { callId: string; model?: string; provider?: string };
+      start(ev.callId, ev.model, ev.provider);
+    },
+    onLanguageModelCallEnd(event) {
+      const ev = event as unknown as {
+        callId: string;
+        model?: string;
+        provider?: string;
+        finishReason?: string;
+        usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+      };
+      const span = spans.get(ev.callId) ?? start(ev.callId, ev.model, ev.provider);
+      if (span) {
+        if (ev.usage?.totalTokens !== undefined) span.setAttribute("gen_ai.usage.total", ev.usage.totalTokens);
+        if (ev.finishReason) span.setAttribute("gen_ai.finish_reason", ev.finishReason);
+        span.end();
+      }
+    },
+  };
+}

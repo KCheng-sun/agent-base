@@ -2,6 +2,7 @@ import { claimRuns, createDb, heartbeatRun, reclaimStaleRuns } from "@agent-base
 import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
 import { buildRunToolExecutor } from "./executors";
 import { processClaimedRun, type ClaimedRunHandle } from "./runner";
+import { installTracing, modelCallTelemetry, shutdownTracing, tracingEnabled } from "./tracing";
 
 /**
  * worker 进程入口：轮询领取 → 解析装配（真实模型客户端与工具执行器）→ 执行循环 → 持久化。
@@ -18,6 +19,15 @@ if (!process.env.DATABASE_URL) {
 }
 
 const db = createDb(process.env.DATABASE_URL);
+
+// Langfuse 导出（D8）：端点未配置则全链路直通
+installTracing({
+  endpoint: process.env.LANGFUSE_OTLP_ENDPOINT,
+  basicAuth:
+    process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY
+      ? Buffer.from(`${process.env.LANGFUSE_PUBLIC_KEY}:${process.env.LANGFUSE_SECRET_KEY}`).toString("base64")
+      : undefined,
+});
 const modelClient = new AiSdkModelClient();
 
 let active: ClaimedRunHandle[] = [];
@@ -32,7 +42,11 @@ async function executeOne(run: ClaimedRunHandle) {
       db,
       run,
       deps: {
-        createModelClient: () => modelClient,
+        // 模型 span 只在 tracing 启用时经 AI SDK telemetry integration 桥接到 OTLP
+        createModelClient: (_config, info) =>
+          tracingEnabled()
+            ? new AiSdkModelClient({ telemetry: { functionId: "agent-model", integrations: [modelCallTelemetry(info.runId)] } })
+            : modelClient,
         createToolExecutor: (config) => buildRunToolExecutor(db, config, cipher),
       },
     });
@@ -88,6 +102,7 @@ timers.push(
   setInterval(() => {
     if (stopping && active.length === 0) {
       for (const t of timers) clearInterval(t);
+      void shutdownTracing();
       process.exit(0);
     }
   }, 200),
