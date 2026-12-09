@@ -62,6 +62,8 @@ export interface LoopInput {
   store: RunStore;
   /** 所选用模型的上下文窗口（token）；空值不截断（8.5）。 */
   contextWindow?: number | null;
+  /** 已批准的敏感工具调用 id（审批后恢复运行时由调用方注入，8.7/11.x）。 */
+  approvedToolCallIds?: Iterable<string>;
   signal?: AbortSignal;
 }
 
@@ -147,6 +149,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
   let activeModel = input.model;
   let usingFallback = false;
   let retries = 0;
+  const approvedCallIds = new Set(input.approvedToolCallIds ?? []);
 
   const outcome = (status: RunStatus, failureReason: string | null, finalOutput: string | null): RunOutcome => ({
     status,
@@ -161,7 +164,8 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
     return outcome("failed", reason, null);
   };
 
-  await input.store.setStatus("running");
+  // 运行（或审批后恢复）即清除待批准标记；暂停路径稍后覆写为 waiting_approval
+  await input.store.setStatus("running", { pendingApproval: null });
 
   // 恢复路径：上次中断在「模型已请求工具但未执行」
   let pending: ToolCall[] | null = unresolvedToolCalls(messages);
@@ -170,6 +174,25 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
     if (pending) {
       for (const call of pending) {
         if (input.policy.timeoutMs > 0 && executionMs > input.policy.timeoutMs) return fail("timeout");
+        const tool = input.tools.find((t) => t.name === call.name);
+        // 敏感工具审批闸门：未批准则暂停（run-approvals spec）
+        if (tool?.sensitive && !approvedCallIds.has(call.id)) {
+          const approvalStep = saveStep({
+            type: "tool_call",
+            startedAt: new Date(),
+            durationMs: 0,
+            input: { name: call.name, args: call.args },
+            output: null,
+            error: null,
+            tokens: null,
+            model: null,
+          });
+          await input.store.saveStep(approvalStep);
+          await input.store.setStatus("waiting_approval", {
+            pendingApproval: { stepSeq: approvalStep.seq, toolCalls: [{ call, sensitive: true }] },
+          });
+          return outcome("waiting_approval", null, null);
+        }
         const toolStart = new Date();
         const t0 = Date.now();
         // 步骤先写 tool_call 再执行（design 风险条目：恢复可见）
@@ -185,7 +208,6 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
         });
         await input.store.saveStep(toolCallStep);
 
-        const tool = input.tools.find((t) => t.name === call.name);
         let result: ToolResult;
         let executionFailure = false; // 执行失败（不含参数校验回喂）计入连续失败
         if (!tool) {
