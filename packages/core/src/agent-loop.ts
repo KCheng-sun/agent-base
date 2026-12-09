@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import type { Message, ModelRef, ModelClient, ModelTurn, TokenUsage, ToolCall, ToolDefinition, ToolExecutor, ToolResult } from "./model-client.ts";
 import { ModelError } from "./model-client.ts";
+import { truncateMessages } from "./context-truncation.ts";
 import type { runPolicySchema } from "./schemas.ts";
 import type { z } from "zod";
 
@@ -59,6 +60,8 @@ export interface LoopInput {
   modelClient: ModelClient;
   toolExecutor: ToolExecutor;
   store: RunStore;
+  /** 所选用模型的上下文窗口（token）；空值不截断（8.5）。 */
+  contextWindow?: number | null;
   signal?: AbortSignal;
 }
 
@@ -276,7 +279,9 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
       try {
         const turn = await input.modelClient.complete({
           model: activeModel,
-          messages,
+          // 请求用截断后的消息；runs.messages 始终存完整历史
+          messages:
+            input.contextWindow != null ? truncateMessages(messages, input.contextWindow) : messages,
           tools: modelTools,
           signal: input.signal,
         });
