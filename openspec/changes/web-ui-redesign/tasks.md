@@ -25,11 +25,11 @@
 
 - [x] 3.1 智能体列表：卡片网格 + 状态 Badge + 中文枚举 + 空状态 `Empty`；验证：`agents.spec.ts` 通过，1440px 与 390px 各截一张图
 - [x] 3.2 运行记录：筛选栏同行（`Select` + 中文标签）、指标卡、`Table` + 状态 Badge；验证：`runs.spec.ts` 按新控件改写后通过，截一张图
-- [ ] 3.3 用户对照 3.1 / 3.2 的截图确认主色、密度与侧边栏；不通过则只调 `globals.css` 令牌或这两页后重出截图；验证：用户明确点头后才进入第 4 组
+- [x] 3.3 用户对照 3.1 / 3.2 的截图确认主色、密度与侧边栏；不通过则只调 `globals.css` 令牌或这两页后重出截图；验证：用户明确点头后才进入第 4 组
 
 ## 4. 交互模式逐页落地
 
-- [ ] 4.1 `pnpm shadcn add dialog alert-dialog select checkbox switch table alert empty sonner`，`Toaster` 挂根布局；验证：`pnpm build` 通过
+- [x] 4.1 `pnpm shadcn add dialog alert-dialog select checkbox switch table alert empty sonner`，`Toaster` 挂根布局；验证：`pnpm build` 通过
 - [ ] 4.2 新建智能体：原生 `<dialog>` → `Dialog`，创建成功 `toast.success`；验证：e2e 先加断言（弹窗关闭后出现成功提示、列表出现新卡片、Esc 关闭后焦点回到按钮）→ 失败 → 实现后通过
 - [ ] 4.3 删除智能体：`confirm()` → `AlertDialog` + 成功提示；验证：e2e（取消不删、确认后从列表消失并出现提示）通过
 - [ ] 4.4 工具库：两个注册表单改弹窗（`Select`、两栏栅格），「敏感」改 `Switch` 就地切换（成功 / 失败提示、失败回弹），工具与 MCP 源列表改 `Table` + 中文枚举；验证：`tools.spec.ts` 改写后通过
