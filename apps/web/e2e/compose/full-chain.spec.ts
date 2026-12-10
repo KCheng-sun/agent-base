@@ -150,7 +150,7 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
 
   // 7) 详情时间线 + 审批区（工具名与参数）
   await page.goto("/runs");
-  await expect(page.getByRole("link", { name: new RegExp(runId.slice(0, 8)) }).or(page.getByText(runId.slice(0, 8)))).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("link", { name: "示例智能体" })).toBeVisible({ timeout: 60_000 });
   await page.goto(`/runs/${runId}`);
   await expect(page.locator('details[data-step-type="tool_call"]')).toBeVisible({ timeout: 60_000 });
   const approval = page.getByLabel("待批准操作");
@@ -158,17 +158,21 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
   await expect(approval.getByText("notify")).toBeVisible();
   await expect(approval.getByText(/全链路测试通知/)).toBeVisible();
 
-  // 8) 批准 → worker 恢复执行（原参数一次）→ 成功
+  // 8) 批准 → worker 恢复执行（原参数一次）→ 成功（详情页不自动轮询：刷新直到终态）
   await approval.getByRole("button", { name: "批准" }).click();
-  await expect(page.getByText("成功", { exact: true })).toBeVisible({ timeout: 120_000 });
-  await expect(page.getByText("通知已发送，任务完成。")).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText("成功", { exact: true })).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 120_000 });
+  // 限定到「概览」区：步骤折叠项的 JSON 里也可能含这句话，会触发严格模式（ui-patterns.md §7）
+  await expect(page.getByRole("region", { name: "概览" })).toContainText("通知已发送，任务完成。");
 
   // 9) SSE 回放（已结束运行）：步骤 + 增量 + 终态
   const replay = await consumeSse(runId, apiKey, (e) => e.event === "status" && e.data["status"] === "succeeded");
   expect(replay.some((e) => e.event === "delta" && String(e.data["text"]).includes("通知已发送"))).toBe(true);
   expect(replay.at(-1)!.data["status"]).toBe("succeeded");
 
-  // 10) 列表指标（mode=api 口径）：1 次成功 → 成功率 100%
+  // 10) 列表指标（mode=api 口径）：1 次成功 → 成功率 100%（指标卡片：标题与数值分属两层）
   await page.goto("/runs");
-  await expect(page.getByText("成功率").locator("..").getByText("100%")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("[data-slot=card]").filter({ hasText: "成功率" })).toContainText("100%", { timeout: 60_000 });
 });

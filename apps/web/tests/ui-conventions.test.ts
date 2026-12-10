@@ -7,7 +7,7 @@ type Rule = "palette" | "inline-color" | "native-control";
 
 const RULES: Record<Rule, RegExp> = {
   palette: /\b(?:bg|text|border|ring|from|via|to|fill|stroke|outline|shadow|divide|placeholder|caret|accent|decoration)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?\b/,
-  "inline-color": /(["'`])#[0-9a-fA-F]{3,8}\1|\brgba?\(|\[#[0-9a-fA-F]{3,8}\]/,
+  "inline-color": /(["'`])#[0-9a-fA-F]{3,8}\1|\b(?:rgba?|hsla?|oklch)\(|\[(?:#|color:#)[0-9a-fA-F]{3,8}\]/,
   // 小写标签即原生控件；shadcn 组件（Button / Input / Textarea / Select）首字母大写，不会命中
   "native-control": /<(?:select|option|textarea|button|input)\b/,
 };
@@ -46,6 +46,9 @@ describe("界面源码约定（ui-patterns.md §6）", () => {
     expect(detect('<textarea rows={6} />').map((v) => v.rule)).toEqual(["native-control"]);
     expect(detect('<input type="file" />').map((v) => v.rule)).toEqual(["native-control"]);
     expect(detect('<div className="bg-[#fff]" />').map((v) => v.rule)).toEqual(["inline-color"]);
+    expect(detect('<div className="bg-[color:#fff]" />').map((v) => v.rule)).toEqual(["inline-color"]);
+    expect(detect("const tint = 'hsl(0 0% 50%)';").map((v) => v.rule)).toEqual(["inline-color"]);
+    expect(detect("const tint = 'oklch(0.7 0.1 200)';").map((v) => v.rule)).toEqual(["inline-color"]);
   });
 
   it("检测器：不误伤语义令牌、变体前缀、shadcn 组件和普通井号", () => {

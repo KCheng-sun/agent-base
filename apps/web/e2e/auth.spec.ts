@@ -51,13 +51,16 @@ test("登录请求失败：提示错误，按钮恢复可用", async ({ page }) 
   await expect(submit).toBeEnabled();
 });
 
-test("登录跳转目标：next 不是站内路径时不放行", async ({ page }) => {
-  await page.request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
-  // 若被带到外站，这里会拦截并返回 200，页面地址随之变成外站
-  await page.route("http://example.com/**", (route) => route.fulfill({ status: 200, body: "external" }));
-  await page.goto("/login?next=//example.com/x");
-  await page.getByLabel("邮箱").fill("admin@example.com");
-  await page.getByLabel("密码").fill("admin-password");
-  await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).toHaveURL(/\/agents$/);
-});
+// `//host` 与 `/%5Chost`（反斜杠）对浏览器来说都是外站
+for (const next of ["//example.com/x", "/%5Cexample.com/x"]) {
+  test(`登录跳转目标：next 不是站内路径时不放行（${next}）`, async ({ page }) => {
+    await page.request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+    // 若被带到外站，这里会拦截并返回 200，页面地址随之变成外站
+    await page.route("http://example.com/**", (route) => route.fulfill({ status: 200, body: "external" }));
+    await page.goto(`/login?next=${next}`);
+    await page.getByLabel("邮箱").fill("admin@example.com");
+    await page.getByLabel("密码").fill("admin-password");
+    await page.getByRole("button", { name: "登录" }).click();
+    await expect(page).toHaveURL(/\/agents$/);
+  });
+}

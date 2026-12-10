@@ -26,7 +26,7 @@
 | 创建 / 更新成功 | `toast.success("已创建「…」")`，然后 `router.refresh()` 刷新列表 | 只静默刷新 |
 | 表单提交被服务端拒绝 | 表单保持打开，就地显示错误（`role="alert"`），已填内容保留 | 关掉表单或清空 |
 | 只校验不保存的操作（「测试连接」） | 成功 `toast.success`；失败按上一行就地显示 | 成功也写进表单 |
-| 非表单操作失败（审批、开关、删除、发布、回滚、签发 key、上传附件） | `toast.error(服务端返回的信息)`；统一走 `lib/ui/mutate.ts` 的 `mutate()` | `window.alert()`、`window.confirm()`、失败后什么都不显示 |
+| 非表单操作失败（审批、开关、删除、发布、回滚、签发 key、上传附件） | 页内 `toast.error`：只要成败结果的走 `lib/ui/mutate.ts` 的 `mutate()`（审批、发布、回滚、上传附件，显示服务端原因）；需要响应体或随后跳转的自行 `try/catch`（签发 key、删除显示服务端原因，开关为固定文案） | `window.alert()`、`window.confirm()` |
 | 破坏性操作完成 | `toast.success` | — |
 | 请求进行中 | 触发按钮 `disabled`（变淡即进行中状态），连点不重复请求 | 只靠 `busy` 变量不禁用按钮 |
 
@@ -69,7 +69,7 @@
 - 按钮、输入框、文本域、文件选择、下拉、复选、开关、弹窗一律用 `src/components/ui/` 下的 shadcn 组件；页面代码里不出现小写的 `<button>` `<input>` `<textarea>` `<select>`（`tests/ui-conventions.test.ts` 把关）。
 - 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户；新增枚举先加映射和单测，再用到页面。
 - 数值带单位时用半角空格隔开（`150 ms`、`5 Token`），全站一致。
-- shadcn 组件自带的英文读屏文案（`dialog.tsx` / `sheet.tsx` / `sidebar.tsx` 的「Close」等）已改为中文；重新生成这些组件后要重改。
+- shadcn 组件自带的英文读屏文案（`dialog.tsx` / `sheet.tsx` / `sidebar.tsx` 标题栏关闭按钮的「Close」等）已改为中文；`dialog.tsx` 里 `DialogFooter` 自带的「Close」按钮应用内没用到，没有改。重新生成这些组件后要重改。
 
 ## 7. 新增页面的顺序
 

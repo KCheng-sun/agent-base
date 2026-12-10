@@ -7,7 +7,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function AuthForm({ mode, next }: { mode: "login" | "setup"; next?: string }) {
+/** 登录后的跳转目标：只放行解析后仍属本站的路径——`//host`、`/\host` 对浏览器来说都是外站。 */
+function sameOriginPath(next: unknown): string | null {
+  return typeof next === "string" && new URL(next, window.location.origin).origin === window.location.origin ? next : null;
+}
+
+export function AuthForm({ mode, next }: { mode: "login" | "setup"; next?: string | string[] }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -27,8 +32,7 @@ export function AuthForm({ mode, next }: { mode: "login" | "setup"; next?: strin
         setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "请求失败");
         return;
       }
-      // 只跳站内路径：`//host` 虽以 / 开头，对浏览器来说是外站
-      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/agents");
+      router.push(sameOriginPath(next) ?? "/agents");
       router.refresh();
     } catch {
       setError("请求失败");
