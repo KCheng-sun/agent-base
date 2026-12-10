@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Streamdown（聊天页 Markdown）输出的工具类在依赖包里，Tailwind 默认不扫描 node_modules */
+@source "../../node_modules/streamdown/dist/*.js";
+
 /* 系统字体栈：自托管/内网环境下不依赖 Google Fonts */
 :root {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;

@@ -13,7 +13,7 @@ loadDotEnv();
 const db = createDb(process.env.TEST_DATABASE_URL!);
 const cipher = createCipher(process.env.MASTER_KEY!);
 
-const FINAL_TEXT = "现在是 **12:00**，通知已发出。";
+const FINAL_TEXT = "现在是 **12:00**，通知已发出。\n\n- 已通知 1 人";
 const NOTIFY_ARGS = { message: "退款已处理" };
 
 // --- e2e 内桩服务：openai-compatible 模型 + 工具端点（get_time 普通，notify 敏感） ---
@@ -206,6 +206,8 @@ test("对话与过程：发送 → 状态行与过程面板 → Markdown 回答�
   // 过程：思考 → 调用工具 get_time → 思考，共 3 步；回答是渲染后的 Markdown
   await expect(page.getByText(/过程 · 3 步/)).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
+  // Markdown 列表要有圆点：Streamdown 输出的是 Tailwind 工具类，globals.css 必须让它被扫描到
+  await expect(page.locator('[data-streamdown="list-item"]', { hasText: "已通知 1 人" })).toHaveCSS("list-style-type", "disc");
   await expect(page.getByText("思考中…")).toHaveCount(0);
   await expect(input).toBeEnabled();
   await expect(input).toHaveValue("");
