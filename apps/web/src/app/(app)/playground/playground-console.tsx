@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { readRunEvents } from "@/lib/run-events";
 
 interface AgentOption {
@@ -109,39 +111,37 @@ export function PlaygroundConsole({ agents }: { agents: AgentOption[] }) {
   return (
     <section className="mt-6 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="pg-agent" className="text-sm">
-          智能体
-        </label>
-        <select
-          id="pg-agent"
-          aria-label="智能体"
-          value={agentId}
-          onChange={(e) => setAgentId(e.target.value)}
-          className="rounded-md border bg-background px-2 py-1 text-sm"
-        >
-          {agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="pg-version" className="text-sm">
-          配置
-        </label>
-        <select
-          id="pg-version"
-          aria-label="配置版本"
-          value={version}
-          onChange={(e) => setVersion(e.target.value)}
-          className="rounded-md border bg-background px-2 py-1 text-sm"
-        >
-          <option value={VERSION_DRAFT}>草稿</option>
-          {versions.map((v) => (
-            <option key={v.id} value={String(v.version)}>
-              v{v.version}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="pg-agent">智能体</Label>
+          <Select value={agentId} onValueChange={setAgentId}>
+            <SelectTrigger id="pg-agent" className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {agents.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="pg-version">配置</Label>
+          <Select value={version} onValueChange={setVersion}>
+            <SelectTrigger id="pg-version" className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={VERSION_DRAFT}>草稿</SelectItem>
+              {versions.map((v) => (
+                <SelectItem key={v.id} value={String(v.version)}>
+                  v{v.version}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <button type="button" onClick={newConversation} className="ml-auto rounded-md border px-3 py-1 text-sm">
           新对话
         </button>

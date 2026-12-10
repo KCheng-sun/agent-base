@@ -111,7 +111,14 @@ async function loginAs(page: Page) {
 test("Playground：对桩模型对话，流式文本 + 工具折叠项；新对话清空", async ({ page }) => {
   await loginAs(page);
   await page.goto("/playground");
-  await page.getByLabel("智能体").selectOption({ label: "退款客服" });
+  // 统一的下拉交互：点触发器再选项；不再有原生 <select>
+  await expect(page.locator("select")).toHaveCount(0);
+  await expect(page.getByLabel("智能体")).toHaveText("退款客服");
+  await page.getByLabel("智能体").click();
+  await page.getByRole("option", { name: "退款客服" }).click();
+  await expect(page.getByLabel("配置")).toHaveText("草稿");
+  await page.getByLabel("配置").click();
+  await page.getByRole("option", { name: "草稿" }).click();
   await page.getByLabel("消息").fill("帮我退款");
   await page.getByRole("button", { name: "发送" }).click();
 
