@@ -134,6 +134,8 @@ export function useChatRun(agentId: string, initialSessionId: string | null) {
         const reason = await errorOf(res);
         patch(runId, (m) => ({ ...m, decision: null, error: `操作失败（${reason}）` }));
       } else {
+        // 拒绝接口返回即运行已终态（rejectRun 同步写 failed / approval_rejected）：不等详情往返就放开输入
+        if (action === "rejected") patch(runId, (m) => ({ ...m, phase: "failed", failureReason: "approval_rejected" }));
         await fetchDetail(runId, gen);
       }
     },
