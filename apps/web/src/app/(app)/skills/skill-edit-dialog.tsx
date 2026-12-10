@@ -17,7 +17,7 @@ export function SkillEditDialog({ skill }: { skill: SkillView }) {
           编辑
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>编辑 Skill「{skill.name}」</DialogTitle>
           <DialogDescription>修改正文或管理附件。</DialogDescription>

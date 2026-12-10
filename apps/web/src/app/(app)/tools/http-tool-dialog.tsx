@@ -13,7 +13,7 @@ export function HttpToolDialog() {
       <DialogTrigger asChild>
         <Button>注册 HTTP 工具</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>注册 HTTP 工具</DialogTitle>
           <DialogDescription>填一个 HTTP 接口，智能体即可把它当作工具调用。</DialogDescription>

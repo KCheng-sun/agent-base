@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
+import { SectionTitle } from "@/components/section-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -43,13 +44,13 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   return (
     <div className="grid gap-8">
       <div className="grid gap-4">
-        <div>
-          <Link href="/runs" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
-            ← 运行记录
-          </Link>
-        </div>
         <PageHeader
           title={`${run.agentName} · ${runModeLabel(run.mode)}`}
+          actions={
+            <Link href="/runs" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
+              运行记录
+            </Link>
+          }
           description={run.finishedAt ? `结束于 ${new Date(run.finishedAt).toLocaleString("zh-CN")}` : `创建于 ${new Date(run.createdAt).toLocaleString("zh-CN")}`}
         />
         <div>
@@ -65,7 +66,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
 
       {run.pendingApproval ? (
         <Card role="region" aria-label="待批准操作" className="gap-3 border-warning px-4">
-          <h2 className="text-lg font-medium">待批准操作（敏感工具）</h2>
+          <SectionTitle>待批准操作（敏感工具）</SectionTitle>
           <ol className="grid gap-2">
             {run.pendingApproval.toolCalls.map((t) => (
               <li key={t.call.id} className="grid gap-1">
@@ -79,7 +80,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
       ) : null}
 
       <section className="grid gap-4" aria-label="概览">
-        <h2 className="text-lg font-medium">概览</h2>
+        <SectionTitle>概览</SectionTitle>
         <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {[
             ["输入", run.input],
@@ -98,7 +99,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
       </section>
 
       <section className="grid gap-2" aria-label="步骤时间线">
-        <h2 className="text-lg font-medium">步骤时间线</h2>
+        <SectionTitle>步骤时间线</SectionTitle>
         <ol className="grid gap-2">
           {steps.map((s) => (
             <li key={s.seq}>

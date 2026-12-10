@@ -106,9 +106,10 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
   for (const path of ["/agents", `/agents/${agent.id}`, `/agents/${agent.id}/chat`, "/runs", `/runs/${runId}`, "/playground", "/skills", "/model-providers", "/tools"]) {
     await test.step(path, async () => {
       await page.goto(path);
-      await expect(page.getByRole("main")).toBeVisible();
+      // 软断言：某一页出问题时其余页面照常检查，报告里逐页列出
+      await expect.soft(page.getByRole("main")).toBeVisible();
       // 页面标题恰一个（ui-design-system 标题层级）
-      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      await expect.soft(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await page.waitForLoadState("networkidle");
       await expectAccessible(page, path);
     });

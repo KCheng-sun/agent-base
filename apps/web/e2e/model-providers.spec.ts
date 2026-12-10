@@ -84,3 +84,17 @@ test("member 访问供应商页面被拒", async ({ page, request }) => {
   await page.goto("/model-providers");
   await expect(page.getByText("需要管理员权限")).toBeVisible();
 });
+
+test("矮屏手机：供应商表单加到 4 个模型行，弹窗不超出屏幕且能滚动到保存按钮", async ({ page }) => {
+  const dialog = await openCreateDialog(page);
+  // 手机宽度下单列堆叠，行数越多越高
+  await page.setViewportSize({ width: 390, height: 667 });
+  for (let i = 0; i < 3; i++) await dialog.getByRole("button", { name: "添加模型" }).click();
+  await expect(dialog.getByLabel("模型 ID")).toHaveCount(4);
+
+  const box = (await dialog.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(667);
+  await dialog.getByRole("button", { name: "保存" }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole("button", { name: "保存" })).toBeInViewport();
+});

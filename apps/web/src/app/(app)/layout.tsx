@@ -6,9 +6,11 @@ import { LogoutButton } from "./logout-button";
 import { NavLinks } from "./nav-links";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
+  const cookieStore = await cookies();
+  const user = await getSessionUserByCookieHeader(cookieStore.toString());
   return (
-    <SidebarProvider>
+    // 折叠状态由 SidebarProvider 写进 sidebar_state cookie，这里读回来：刷新后不弹回展开
+    <SidebarProvider defaultOpen={cookieStore.get("sidebar_state")?.value !== "false"}>
       <Sidebar collapsible="icon" role="complementary" aria-label="侧边栏">
         <SidebarHeader>
           <SidebarMenu>

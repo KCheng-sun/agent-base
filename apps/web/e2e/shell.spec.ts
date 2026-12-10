@@ -94,3 +94,28 @@ test("登录页：手机端上下堆叠，产品名仍可见", async ({ page }) 
   await expect(panel(page)).toBeHidden();
   await expect(card(page)).toBeVisible();
 });
+
+test("外壳：桌面端折叠侧边栏后刷新仍保持折叠", async ({ page }) => {
+  await loginAs(page, "admin@example.com", "admin-password");
+  const sidebar = page.getByRole("complementary", { name: "侧边栏" });
+  await expect(sidebar).toBeVisible({ timeout: 60_000 });
+  expect((await sidebar.boundingBox())!.width).toBeGreaterThan(200);
+
+  await page.getByRole("button", { name: "切换侧边栏" }).click();
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBeLessThan(100);
+
+  await page.reload();
+  await expect(sidebar).toBeVisible({ timeout: 60_000 });
+  expect(Math.round((await sidebar.boundingBox())!.width)).toBeLessThan(100);
+});
+
+test("外壳：手机端点切换按钮弹出侧边栏，点导航项后抽屉关闭并跳转", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginAs(page, "admin@example.com", "admin-password");
+  await page.getByRole("button", { name: "切换侧边栏" }).click({ timeout: 60_000 });
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("link", { name: "运行记录" }).click();
+  await expect(page).toHaveURL(/\/runs$/);
+  await expect(drawer).toBeHidden();
+});

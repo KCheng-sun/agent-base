@@ -13,7 +13,7 @@ export function ProviderDialog() {
       <DialogTrigger asChild>
         <Button>新建供应商</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>新建供应商</DialogTitle>
           <DialogDescription>填入接口地址与密钥；保存前可以先测试连接。</DialogDescription>

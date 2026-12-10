@@ -13,7 +13,7 @@ export function AgentCreateDialog({ providers }: { providers: Provider[] }) {
       <DialogTrigger asChild>
         <Button>新建智能体</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>新建智能体草稿</DialogTitle>
           <DialogDescription>先保存为草稿，发布后即可在对话中使用。</DialogDescription>

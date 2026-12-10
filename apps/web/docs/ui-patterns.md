@@ -6,7 +6,7 @@
 
 | 场景 | 用什么 | 规则 | 例子 |
 |---|---|---|---|
-| 列表页的「新建」，不超过 5 个字段、单步 | `Dialog`（模态弹窗） | 必须有 `DialogTitle`；Esc 可关；关闭后焦点回到触发按钮，页面不跳转 | 新建智能体、注册 MCP 源、注册 HTTP 工具、新建供应商、新建 Skill |
+| 列表页的「新建」，单步、一屏放得下 | `Dialog`（模态弹窗） | 必须有 `DialogTitle`；Esc 可关；关闭后焦点回到触发按钮，页面不跳转 | 新建智能体、注册 MCP 源、注册 HTTP 工具、新建供应商、新建 Skill |
 | 列表里某一行的编辑 | 该行的 `Dialog` | 触发按钮写在「操作」列；标题带上记录名（`编辑 Skill「x」`） | Skill 的正文与附件 |
 | 多步、长文本或多分区的创建 / 编辑 | 独立页面 | 不做成弹窗 | 智能体详情页的配置 |
 | 某行的详情速览、筛选面板 | `Sheet`（侧边抽屉） | 必须有 `SheetTitle` | 目前未用，出现时照此 |
@@ -14,6 +14,8 @@
 | 悬停速览 / 点击看小内容 | `HoverCard` / `Popover` | 目前未用 | — |
 
 弹窗表单固定拆成两个文件：外层组件持有 `open` 状态、放 `DialogTrigger` / `DialogTitle` / `DialogDescription`，内层表单只管字段和提交，通过 `onCreated` / `onCancel` 回调通知外层关闭（见 `agents/agent-create-dialog.tsx` + `agent-create-form.tsx`）。弹窗页脚固定为「取消」（`variant="outline"`）+ 主按钮。
+
+`DialogContent` 一律加 `max-h-[calc(100dvh-2rem)] overflow-y-auto`：上游组件没有最大高度，矮屏上长表单会把标题和关闭按钮顶出屏幕。
 
 同一类操作全站只用一种容器。依据：shadcn 官方 skill 的 `rules/composition.md`。
 
@@ -24,9 +26,9 @@
 | 创建 / 更新成功 | `toast.success("已创建「…」")`，然后 `router.refresh()` 刷新列表 | 只静默刷新 |
 | 表单提交被服务端拒绝 | 表单保持打开，就地显示错误（`role="alert"`），已填内容保留 | 关掉表单或清空 |
 | 只校验不保存的操作（「测试连接」） | 成功 `toast.success`；失败按上一行就地显示 | 成功也写进表单 |
-| 非表单操作失败（审批、开关、删除） | `toast.error(服务端返回的信息)` | `window.alert()`、`window.confirm()` |
+| 非表单操作失败（审批、开关、删除、发布、回滚、签发 key、上传附件） | `toast.error(服务端返回的信息)`；统一走 `lib/ui/mutate.ts` 的 `mutate()` | `window.alert()`、`window.confirm()`、失败后什么都不显示 |
 | 破坏性操作完成 | `toast.success` | — |
-| 请求进行中 | 触发按钮 `disabled`，连点不重复请求 | 只靠 `busy` 变量不禁用按钮 |
+| 请求进行中 | 触发按钮 `disabled`（变淡即进行中状态），连点不重复请求 | 只靠 `busy` 变量不禁用按钮 |
 
 页面内的保存结果（编辑表单的「已保存」）保留在表单旁的 `role="status"` 文字里，不弹 toast。
 
@@ -36,7 +38,7 @@
 - 客户端取数：`Skeleton` 占位，不留空白。
 - 空状态：`Empty`（图标 + 标题 + 一句说明 + 有权限时的「新建」入口），不要只放一行灰字。**列表为空时「新建」入口只放在空状态里，页头不放；列表非空后入口回到页头**——全屏始终只有一个同名按钮（读屏不困惑，e2e 严格模式也不冲突）。
 - 单字段布尔（如工具的「敏感」）：`Switch` 就地切换；成功 `toast.success`，失败回到原值并 `toast.error`。
-- 状态与类型：`Badge` 变体——成功 / 已发布 `success`，进行中 `info`，待审批 / 草稿 `warning`，失败 `destructive`。
+- 状态与类型：`Badge` 变体——成功 / 已发布 `success`，进行中 `info`，待审批 `warning`，草稿 `secondary`（中性），失败 `destructive`。
 - 失败原因：`Alert variant="destructive"`（标题「运行失败」+ 原因），不用红色文字。
 - 需要用户处理的一块内容（如「待批准操作」）：`Card role="region" aria-label="…"`，用令牌色描边（`border-warning`）。**把带 `aria-label` 的容器换成 `Card` 之类的组件时，要把 `role` / `aria-label` 一起带上**，否则地标会丢。
 - 数值 0 且业务上表示「暂无」（排队中运行的耗时、Token）显示「—」。
@@ -56,7 +58,7 @@
 
 - 每页以 `PageHeader` 开头：`h1` 标题 + 可选一行说明 + 右侧主操作。只有一种记录的列表页，主操作就是它的「新建」。
 - 一页有两张表（工具库）：每张表上方一行「`SectionTitle` + 右侧该表的新建按钮」。
-- 详情 / 编辑页：`PageHeader`（标题为记录名）+ 若干分区，每个分区 = `SectionTitle`（`h2`）+ `Card`；卡片内标题用 `h3`。
+- 详情 / 编辑页：`PageHeader`（标题为记录名，返回入口放 `actions`）+ 若干分区，每个分区 = `SectionTitle`（`h2`）+ `Card`；卡片内标题用 `h3`。
 - `PageHeader` 固定为「切换侧边栏按钮 + 竖分隔线 + 标题」，不要让按钮紧贴标题。
 - `Card` 默认**没有横向内边距**：内容放进 `CardHeader` / `CardContent` / `CardFooter`，或显式写 `px-6`（`px-4`）；直接放子元素又只写 `gap-6`，内容会贴着左右边框。
 - 页边距 `p-6 md:p-8`，区块间距 `gap-6`。
@@ -64,7 +66,7 @@
 ## 6. 颜色与文案
 
 - 只用语义令牌：`bg-primary`、`text-success`、`bg-muted`、`border-border`……；不写 `bg-blue-600`、`bg-white` 这类调色板裸色类和内联颜色。
-- 下拉、复选、开关、弹窗只用 `src/components/ui/` 下的 shadcn 组件，不用浏览器原生控件。
+- 按钮、输入框、文本域、文件选择、下拉、复选、开关、弹窗一律用 `src/components/ui/` 下的 shadcn 组件；页面代码里不出现小写的 `<button>` `<input>` `<textarea>` `<select>`（`tests/ui-conventions.test.ts` 把关）。
 - 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户；新增枚举先加映射和单测，再用到页面。
 - 数值带单位时用半角空格隔开（`150 ms`、`5 Token`），全站一致。
 - shadcn 组件自带的英文读屏文案（`dialog.tsx` / `sheet.tsx` / `sidebar.tsx` 的「Close」等）已改为中文；重新生成这些组件后要重改。
@@ -90,7 +92,7 @@ e2e 写法上踩过的坑：
 - `getByText(x).first()` 可能选中隐藏元素（表单里 Radix Select 自带的隐藏 `<option>` 就排在表格前面），等内容用 `getByText(x).filter({ visible: true }).first()`，或限定到表格 / 地标内。
 - 给 pnpm 脚本传参不要加 `--`（会被原样转给 Playwright，变成用例过滤器）：`pnpm test:e2e:visual --update-snapshots`。
 - 截图用例里，页面上会出现的随机值（端口、时间）在造数据时写死。
-- 样式改动后跑 `pnpm test:e2e:visual` 与基线比对（登录页与各后台页共 13 张，在 `e2e/visual/pages.spec.ts-snapshots/`）；是有意改的就用 `pnpm test:e2e:visual --update-snapshots` 更新并把新基线一起提交。基线依赖本机字体渲染，所以不进默认的 `test:e2e`。
+- 样式改动后跑 `pnpm test:e2e:visual` 与基线比对（登录页与各后台页共 14 张，在 `e2e/visual/pages.spec.ts-snapshots/`）；是有意改的就用 `pnpm test:e2e:visual --update-snapshots` 更新并把新基线一起提交。基线依赖本机字体渲染，所以不进默认的 `test:e2e`。
 
 ## 8. 场景索引
 

@@ -13,7 +13,7 @@ export function SkillCreateDialog() {
       <DialogTrigger asChild>
         <Button>新建 Skill</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>新建 Skill</DialogTitle>
           <DialogDescription>正文是 markdown，运行时注入智能体的系统提示。</DialogDescription>
