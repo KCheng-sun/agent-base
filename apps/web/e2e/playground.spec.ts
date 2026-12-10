@@ -128,6 +128,8 @@ test("Playground：对桩模型对话，流式文本 + 工具折叠项；新对�
   await expect(page.locator('details[data-step-type="tool_call"]')).toHaveCount(1, { timeout: 10_000 });
   await expect(page.locator('details[data-step-type="tool_result"]')).toHaveCount(1, { timeout: 10_000 });
   await expect(page.locator('details[data-step-type="model_call"]')).toHaveCount(2, { timeout: 10_000 });
+  // 步骤类型用中文文案（与运行详情一致）
+  await expect(page.locator('details[data-step-type="tool_call"] > summary')).toContainText("工具调用");
 
   // 新对话：清空上下文
   await page.getByRole("button", { name: "新对话" }).click();

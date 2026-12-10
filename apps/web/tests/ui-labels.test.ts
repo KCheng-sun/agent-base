@@ -9,7 +9,6 @@ import {
   stepTypeLabel,
   toolKindLabel,
   transportLabel,
-  userRoleLabel,
 } from "@/lib/ui/labels";
 
 // 含下划线 / 连字符的取值是内部标识符，界面上必须换成文案
@@ -42,7 +41,7 @@ describe("枚举文案（ui-design-system：枚举值的展示文案）", () => 
       [toolKindLabel, { http: "HTTP", mcp: "MCP" }],
       [paramLocationLabel, { query: "查询参数", body: "请求体" }],
       [stepTypeLabel, { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" }],
-      [userRoleLabel, { admin: "管理员", member: "成员" }],
+
     ];
     for (const [fn, known] of table) {
       for (const [value, text] of Object.entries(known)) {

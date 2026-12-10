@@ -234,6 +234,25 @@ test("删除智能体：确认弹窗里取消不删，确认后回到列表并�
   await expect(page.getByRole("link", { name: "待删除" })).toHaveCount(0);
 });
 
+test("发布失败：页内提示服务端返回的原因，按钮恢复可用", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  const { providers } = await page.request.get("/api/model-providers").then((r) => r.json());
+  const { agent } = await page.request
+    .post("/api/agents", { data: { name: "发布失败", systemPrompt: "x", providerId: providers[0]!.id, model: "chat" } })
+    .then((r) => r.json());
+  await page.goto(`/agents/${agent.id}`);
+  const publish = page.getByRole("button", { name: "发布" }).first();
+  await expect(publish).toBeVisible({ timeout: 60_000 });
+
+  await page.route(`**/api/agents/${agent.id}/publish`, (route) =>
+    route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "并发发布冲突，请重试" }) }),
+  );
+  await publish.click();
+  await expect(page.getByText("并发发布冲突，请重试")).toBeVisible();
+  await expect(publish).toBeEnabled();
+});
+
 test("智能体详情：分区标题、两栏表单（中文标签、无原生下拉），切换供应商后模型跟着变，版本列表是表格", async ({ page }) => {
   await login(page);
   await prepareAgentViaApi(page);

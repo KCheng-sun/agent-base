@@ -17,18 +17,24 @@ export function AuthForm({ mode, next }: { mode: "login" | "setup"; next?: strin
     setLoading(true);
     setError(null);
     const fd = new FormData(e.currentTarget);
-    const res = await fetch(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }),
-    });
-    if (!res.ok) {
-      setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "请求失败");
+    try {
+      const res = await fetch(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }),
+      });
+      if (!res.ok) {
+        setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "请求失败");
+        return;
+      }
+      // 只跳站内路径：`//host` 虽以 / 开头，对浏览器来说是外站
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/agents");
+      router.refresh();
+    } catch {
+      setError("请求失败");
+    } finally {
       setLoading(false);
-      return;
     }
-    router.push(next && next.startsWith("/") ? next : "/agents");
-    router.refresh();
   }
 
   // 页头（产品名）与分栏布局在 page.tsx，这里只负责表单卡片

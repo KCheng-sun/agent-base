@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { stepTypeLabel } from "@/lib/ui/labels";
 import { readRunEvents } from "@/lib/run-events";
 
 interface AgentOption {
@@ -142,9 +145,9 @@ export function PlaygroundConsole({ agents }: { agents: AgentOption[] }) {
             </SelectContent>
           </Select>
         </div>
-        <button type="button" onClick={newConversation} className="ml-auto rounded-md border px-3 py-1 text-sm">
+        <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={newConversation}>
           新对话
-        </button>
+        </Button>
       </div>
 
       <div className="min-h-64 space-y-3 rounded-lg border p-4" aria-label="对话区">
@@ -159,7 +162,7 @@ export function PlaygroundConsole({ agents }: { agents: AgentOption[] }) {
               {turn.steps.map((step) => (
                 <details key={step.seq} data-step-type={step.type} className="rounded-md border px-3 py-1 text-sm">
                   <summary>
-                    步骤 {step.seq} · {step.type}
+                    步骤 {step.seq} · {stepTypeLabel(step.type)}
                   </summary>
                 </details>
               ))}
@@ -177,16 +180,14 @@ export function PlaygroundConsole({ agents }: { agents: AgentOption[] }) {
           void send();
         }}
       >
-        <input
+        <Input
           aria-label="消息"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="输入消息…"
-          className="flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+          className="flex-1"
         />
-        <button type="submit" disabled={busy || input.trim() === ""} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">
-          发送
-        </button>
+        <Button type="submit" disabled={busy || input.trim() === ""}>发送</Button>
       </form>
     </section>
   );

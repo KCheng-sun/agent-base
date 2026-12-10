@@ -7,8 +7,9 @@ type Rule = "palette" | "inline-color" | "native-control";
 
 const RULES: Record<Rule, RegExp> = {
   palette: /\b(?:bg|text|border|ring|from|via|to|fill|stroke|outline|shadow|divide|placeholder|caret|accent|decoration)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?\b/,
-  "inline-color": /(["'`])#[0-9a-fA-F]{3,8}\1|\brgba?\(/,
-  "native-control": /<select[\s>]|<option[\s>]|<input\b[^>]*\btype=(["'])checkbox\1/,
+  "inline-color": /(["'`])#[0-9a-fA-F]{3,8}\1|\brgba?\(|\[#[0-9a-fA-F]{3,8}\]/,
+  // 小写标签即原生控件；shadcn 组件（Button / Input / Textarea / Select）首字母大写，不会命中
+  "native-control": /<(?:select|option|textarea|button|input)\b/,
 };
 
 export function detect(source: string): Array<{ line: number; rule: Rule; text: string }> {
@@ -23,8 +24,8 @@ export function detect(source: string): Array<{ line: number; rule: Rule; text: 
 
 const SRC = join(process.cwd(), "src");
 const SCAN_DIRS = ["app", "components"];
-// shadcn 自带组件是上游代码（约定不改）：遮罩用的 bg-black/… 属于组件内部实现，只对这一条规则豁免
-const EXEMPT: Partial<Record<Rule, string[]>> = { palette: ["components/ui"] };
+// shadcn 自带组件是上游代码（约定不改）：遮罩用的 bg-black/… 和组件内部的原生元素都属于实现细节，这两条规则豁免
+const EXEMPT: Partial<Record<Rule, string[]>> = { palette: ["components/ui"], "native-control": ["components/ui"] };
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -41,11 +42,17 @@ describe("界面源码约定（ui-patterns.md §6）", () => {
     expect(detect("const overlay = 'rgba(0,0,0,.4)';").map((v) => v.rule)).toEqual(["inline-color"]);
     expect(detect('<input type="checkbox" />').map((v) => v.rule)).toEqual(["native-control"]);
     expect(detect('<select value="x"><option value="x" />').map((v) => v.rule)).toEqual(["native-control"]);
+    expect(detect('<button type="submit">发送</button>').map((v) => v.rule)).toEqual(["native-control"]);
+    expect(detect('<textarea rows={6} />').map((v) => v.rule)).toEqual(["native-control"]);
+    expect(detect('<input type="file" />').map((v) => v.rule)).toEqual(["native-control"]);
+    expect(detect('<div className="bg-[#fff]" />').map((v) => v.rule)).toEqual(["inline-color"]);
   });
 
-  it("检测器：不误伤语义令牌、变体前缀和普通井号", () => {
+  it("检测器：不误伤语义令牌、变体前缀、shadcn 组件和普通井号", () => {
     expect(detect('className="bg-primary text-destructive placeholder:text-muted-foreground border-warning"')).toEqual([]);
     expect(detect('placeholder="# 退款政策\\n\\n7 天内可退" href="/agents#top"')).toEqual([]);
+    expect(detect('<Button type="submit" /> <Textarea rows={6} /> <Input type="file" />')).toEqual([]);
+    expect(detect('type Props = React.ComponentProps<"button">')).toEqual([]);
   });
 
   it("src/app 与 src/components 无违例", () => {

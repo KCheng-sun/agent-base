@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { mutate } from "@/lib/ui/mutate";
 
 export function RunApprovalActions({ runId }: { runId: string }) {
   const router = useRouter();
@@ -11,19 +11,8 @@ export function RunApprovalActions({ runId }: { runId: string }) {
 
   async function act(action: "approve" | "reject") {
     setBusy(action);
-    try {
-      const res = await fetch(`/api/runs/${runId}/${action}`, { method: "POST" });
-      if (!res.ok) {
-        // 非表单操作：失败原因用页内提示
-        toast.error((await res.json().catch(() => ({}))).error ?? "操作失败");
-        return;
-      }
-      router.refresh();
-    } catch {
-      toast.error("操作失败");
-    } finally {
-      setBusy(null);
-    }
+    if (await mutate(`/api/runs/${runId}/${action}`, { method: "POST" })) router.refresh();
+    setBusy(null);
   }
 
   return (

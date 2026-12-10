@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 export function SkillEditor({ skillId, body }: { skillId: string; body: string }) {
   const router = useRouter();
@@ -34,13 +35,13 @@ export function SkillEditor({ skillId, body }: { skillId: string; body: string }
   return (
     <form className="grid gap-2">
       <Label htmlFor={`body-${skillId}`}>正文编辑</Label>
-      <textarea
+      <Textarea
         id={`body-${skillId}`}
         rows={6}
         spellCheck={false}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
+        className="font-mono"
       />
       <div className="flex items-center gap-3">
         <Button type="button" disabled={busy} onClick={onSave}>
