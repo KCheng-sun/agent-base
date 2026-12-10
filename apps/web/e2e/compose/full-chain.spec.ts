@@ -100,25 +100,28 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
   await loginAs(page);
   await expect(page.getByRole("link", { name: "示例智能体" })).toBeVisible({ timeout: 30_000 });
 
-  // 2) 配供应商指向桩模型（web 容器经 compose 网络访问 stub-model:8080）
+  // 2) 新建供应商指向桩模型（web 容器经 compose 网络访问 stub-model:8080）：列表页的「新建」在弹窗里
   await page.getByRole("link", { name: "模型供应商" }).click();
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("名称").fill("stub");
-  await page.getByLabel("类型").selectOption("openai-compatible");
-  await page.getByLabel("Base URL").fill("http://stub-model:8080/v1");
-  await page.getByLabel("API Key").fill("sk-full-chain");
-  await page.getByLabel("模型 ID").fill("stub");
-  await page.getByLabel("上下文窗口").fill("64000");
-  await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByRole("heading", { name: "stub" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "新建供应商" }).click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "新建供应商" });
+  await dialog.getByLabel("名称").fill("stub");
+  await expect(dialog.getByLabel("类型")).toHaveText("OpenAI 兼容");
+  await dialog.getByLabel("Base URL").fill("http://stub-model:8080/v1");
+  await dialog.getByLabel("API Key").fill("sk-full-chain");
+  await dialog.getByLabel("模型 ID").fill("stub");
+  await dialog.getByLabel("上下文窗口").fill("64000");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "stub" })).toBeVisible({ timeout: 60_000 });
 
   // 3) 编辑示例智能体 → 选桩供应商与模型 → 发布 v1
   await page.getByRole("link", { name: "智能体" }).click();
   await page.getByRole("link", { name: "示例智能体" }).click();
   await expect(page).toHaveURL(/\/agents\/[0-9a-f-]+$/, { timeout: 60_000 });
-  await page.locator("#edit-provider").selectOption({ label: "stub" });
-  await page.locator("#edit-model").selectOption("stub");
-  await page.getByRole("button", { name: "保存" }).first().click();
+  await page.getByLabel("供应商").click();
+  await page.getByRole("option", { name: "stub" }).click();
+  await expect(page.getByLabel("模型", { exact: true })).toHaveText("stub");
+  await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "发布" }).first().click();
   await expect(page.getByText("生产版本 v1")).toBeVisible({ timeout: 60_000 });
@@ -157,7 +160,7 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
 
   // 8) 批准 → worker 恢复执行（原参数一次）→ 成功
   await approval.getByRole("button", { name: "批准" }).click();
-  await expect(page.getByText("succeeded")).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText("成功", { exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(page.getByText("通知已发送，任务完成。")).toBeVisible({ timeout: 30_000 });
 
   // 9) SSE 回放（已结束运行）：步骤 + 增量 + 终态
