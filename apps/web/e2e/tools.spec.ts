@@ -71,6 +71,13 @@ test("注册 HTTP 工具：弹窗内两栏表单，参数位置是下拉；Schem
   await dialog.getByLabel("描述").fill("查询订单");
   await dialog.getByLabel("方法").fill("POST");
   await dialog.getByLabel("URL").fill("https://api.example.com/orders");
+  // 两栏栅格：名称 / 描述 同一行且等宽；长文本字段（输入 Schema）独占整行
+  const name = (await dialog.getByLabel("名称").boundingBox())!;
+  const desc = (await dialog.getByLabel("描述").boundingBox())!;
+  expect(Math.abs(name.y - desc.y)).toBeLessThan(2);
+  expect(Math.abs(name.width - desc.width)).toBeLessThan(2);
+  expect(desc.x).toBeGreaterThan(name.x + name.width);
+  expect((await dialog.getByLabel("输入 Schema").boundingBox())!.width).toBeGreaterThan(name.width * 1.9);
   await dialog.getByLabel("参数位置").click();
   await page.getByRole("option", { name: "请求体" }).click();
   await dialog.getByLabel("输入 Schema").fill('{"a":');

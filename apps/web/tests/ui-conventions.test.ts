@@ -58,4 +58,10 @@ describe("界面源码约定（ui-patterns.md §6）", () => {
     );
     expect(violations).toEqual([]);
   });
+  it("交互规则文档 ui-patterns.md 在位且八个小节齐全", () => {
+    const doc = readFileSync(join(process.cwd(), "docs/ui-patterns.md"), "utf8");
+    for (const section of ["容器", "反馈", "加载、空数据、状态", "列表与表单", "页面骨架", "颜色与文案", "新增页面的顺序", "场景索引"]) {
+      expect(doc).toMatch(new RegExp("^## [0-9]+\\. " + section, "m"));
+    }
+  });
 });

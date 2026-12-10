@@ -70,6 +70,37 @@ test("创建草稿 → 发布 v1 → 修改后发布 v2 → 回滚到 v1", async
   await expect(page.getByText("生产版本 v2")).toBeHidden();
 });
 
+test("进行中：连点「创建」只发出一次请求，请求期间按钮禁用", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  await page.goto("/agents");
+  await expect(page).toHaveURL(/\/agents/, { timeout: 60_000 });
+  await page.getByRole("button", { name: "新建智能体" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建智能体" });
+  await dialog.getByLabel("名称").fill("连点");
+  await dialog.getByLabel("系统提示").fill("你是连点测试。");
+  await dialog.getByLabel("模型").click();
+  await page.getByRole("option", { name: "chat" }).click();
+
+  // 拦住创建请求，确认期间按钮禁用后再放行：连点不会发出第二个请求
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let posts = 0;
+  await page.route("**/api/agents", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts += 1;
+    await gate;
+    await route.continue();
+  });
+  const create = dialog.getByRole("button", { name: "创建" });
+  await create.dblclick();
+  await expect(create).toBeDisabled();
+  release();
+  await expect(dialog).toBeHidden();
+  expect(posts).toBe(1);
+  await expect(page.getByText("已创建「连点」")).toBeVisible();
+});
+
 test("智能体页：卡片网格，仅已发布有「使用」；导航栏高亮当前页", async ({ page }) => {
   await login(page);
   await prepareAgentViaApi(page);

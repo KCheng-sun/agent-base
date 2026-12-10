@@ -107,6 +107,8 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
     await test.step(path, async () => {
       await page.goto(path);
       await expect(page.getByRole("main")).toBeVisible();
+      // 页面标题恰一个（ui-design-system 标题层级）
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await page.waitForLoadState("networkidle");
       await expectAccessible(page, path);
     });
