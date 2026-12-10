@@ -138,3 +138,96 @@ export function runningLabel(items: ProcessItem[]): string {
   const last = items[items.length - 1];
   return !last || last.kind === "model" ? "思考中…" : `调用工具 ${last.name}…`;
 }
+
+// ---- 历史还原与事件归约 ----
+
+export interface PendingApproval {
+  stepSeq: number;
+  toolCalls: Array<{ call: { id: string; name: string; args: Record<string, unknown> }; sensitive: boolean }>;
+}
+
+/** 运行列表项（GET /api/runs 的 JSON）。 */
+export interface ChatRun {
+  id: string;
+  status: string;
+  input: string;
+  finalOutput: string | null;
+  failureReason: string | null;
+  createdAt: string | Date;
+}
+
+export interface AssistantState {
+  runId: string;
+  phase: "running" | "waiting_approval" | "done" | "failed";
+  /** 来自 delta；运行结束而流里没有 delta 时（刷新后重连）取最终输出 */
+  text: string;
+  steps: ChatStep[];
+  pendingApproval: PendingApproval | null;
+  failureReason: string | null;
+  /** 请求或网络层面的错误 */
+  error: string | null;
+}
+
+export type ChatMessage = { role: "user"; text: string } | ({ role: "assistant" } & AssistantState);
+
+export interface RunEvent {
+  event: string;
+  data: Record<string, unknown>;
+}
+
+/** GET /api/runs/{id} 的 JSON。 */
+export interface ChatRunDetail {
+  run: ChatRun & { pendingApproval: PendingApproval | null };
+  steps: ChatStep[];
+}
+
+const phaseOf = (status: string): AssistantState["phase"] =>
+  status === "succeeded" ? "done" : status === "failed" || status === "waiting_approval" ? status : "running";
+
+export function newAssistant(runId: string): AssistantState {
+  return { runId, phase: "running", text: "", steps: [], pendingApproval: null, failureReason: null, error: null };
+}
+
+/** 同一会话的历史运行 → 「用户 / 助手」消息对，按创建时间正序。 */
+export function runsToMessages(runs: ChatRun[]): ChatMessage[] {
+  return [...runs]
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    .flatMap((r) => [
+      { role: "user" as const, text: r.input },
+      {
+        role: "assistant" as const,
+        runId: r.id,
+        phase: phaseOf(r.status),
+        text: r.status === "succeeded" ? (r.finalOutput ?? "") : "",
+        steps: [],
+        pendingApproval: null,
+        failureReason: r.failureReason,
+        error: null,
+      },
+    ]);
+}
+
+/** 归约一个事件流事件；refresh=true 表示需要重新拉取运行详情（step / status 事件）。 */
+export function applyRunEvent(state: AssistantState, ev: RunEvent): { state: AssistantState; refresh: boolean } {
+  if (ev.event === "delta") {
+    // 详情已给出最终输出之后再到的 delta 就是同一份内容，不重复追加
+    if (state.phase === "done") return { state, refresh: false };
+    return { state: { ...state, text: state.text + String(ev.data["text"] ?? "") }, refresh: false };
+  }
+  if (ev.event === "step") return { state, refresh: true };
+  if (ev.event === "status") return { state: { ...state, phase: phaseOf(String(ev.data["status"] ?? "")) }, refresh: true };
+  return { state, refresh: false };
+}
+
+/** 用运行详情更新消息：步骤、待审批、失败原因以详情为准。 */
+export function applyRunDetail(state: AssistantState, detail: ChatRunDetail): AssistantState {
+  const phase = phaseOf(detail.run.status);
+  return {
+    ...state,
+    phase,
+    steps: detail.steps,
+    pendingApproval: detail.run.pendingApproval ?? null,
+    failureReason: detail.run.failureReason,
+    text: phase === "done" ? (detail.run.finalOutput ?? state.text) : state.text,
+  };
+}

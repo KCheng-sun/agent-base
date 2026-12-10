@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { processItems, processSummary, runningLabel, type ChatStep } from "../src/lib/chat-model";
+import {
+  applyRunDetail,
+  applyRunEvent,
+  newAssistant,
+  processItems,
+  processSummary,
+  runningLabel,
+  runsToMessages,
+  type ChatRun,
+  type ChatStep,
+} from "../src/lib/chat-model";
 
 function step(seq: number, type: string, extra: Partial<ChatStep> = {}): ChatStep {
   return { seq, type, durationMs: 0, tokens: null, model: null, input: null, output: null, error: null, ...extra };
@@ -120,5 +130,89 @@ describe("processSummary / runningLabel", () => {
       { status: "running", failureReason: null },
     );
     expect(runningLabel(withTool)).toBe("调用工具 refund_api…");
+  });
+});
+
+function run(id: string, status: string, extra: Partial<ChatRun> = {}): ChatRun {
+  return { id, status, input: `问 ${id}`, finalOutput: null, failureReason: null, createdAt: new Date(), ...extra };
+}
+
+describe("runsToMessages：历史运行还原为消息", () => {
+  it("按创建时间正序还原为「用户 / 助手」消息对，回答取最终输出", () => {
+    const older = run("r1", "succeeded", { input: "你好", finalOutput: "你好！", createdAt: new Date("2026-12-09T01:00:00Z") });
+    const newer = run("r2", "succeeded", { input: "现在几点？", finalOutput: "11 点。", createdAt: new Date("2026-12-09T01:05:00Z") });
+    const msgs = runsToMessages([newer, older]); // 接口按时间倒序返回
+
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(msgs[0]).toEqual({ role: "user", text: "你好" });
+    expect(msgs[1]).toMatchObject({ role: "assistant", runId: "r1", phase: "done", text: "你好！", steps: [], failureReason: null });
+    expect(msgs[2]).toEqual({ role: "user", text: "现在几点？" });
+    expect(msgs[3]).toMatchObject({ runId: "r2", text: "11 点。" });
+  });
+
+  it("失败带原因；非终态标为进行中，等待批准的标 waiting_approval", () => {
+    const msgs = runsToMessages([
+      run("r1", "failed", { failureReason: "model_error" }),
+      run("r2", "running"),
+      run("r3", "waiting_approval"),
+    ]);
+    expect(msgs[1]).toMatchObject({ phase: "failed", failureReason: "model_error", text: "" });
+    expect(msgs[3]).toMatchObject({ phase: "running", text: "" });
+    expect(msgs[5]).toMatchObject({ phase: "waiting_approval" });
+  });
+
+  it("没有运行 → 空列表", () => {
+    expect(runsToMessages([])).toEqual([]);
+  });
+});
+
+describe("applyRunEvent / applyRunDetail", () => {
+  it("delta 累加文本且不触发刷新；step 只触发刷新；status 归约 phase 并触发刷新", () => {
+    let cur = { state: newAssistant("r1"), refresh: false };
+
+    cur = applyRunEvent(cur.state, { event: "step", data: { seq: 1, type: "model_call" } });
+    expect(cur).toEqual({ state: newAssistant("r1"), refresh: true });
+
+    cur = applyRunEvent(cur.state, { event: "delta", data: { text: "退款" } });
+    expect(cur).toEqual({ state: { ...newAssistant("r1"), text: "退款" }, refresh: false });
+
+    cur = applyRunEvent(cur.state, { event: "status", data: { status: "waiting_approval" } });
+    expect(cur.state.phase).toBe("waiting_approval");
+    expect(cur.refresh).toBe(true);
+
+    cur = applyRunEvent(cur.state, { event: "status", data: { status: "succeeded" } });
+    expect(cur.state.phase).toBe("done");
+    cur = applyRunEvent(cur.state, { event: "status", data: { status: "failed" } });
+    expect(cur.state.phase).toBe("failed");
+  });
+
+  it("未知事件忽略", () => {
+    const state = newAssistant("r1");
+    expect(applyRunEvent(state, { event: "ping", data: {} })).toEqual({ state, refresh: false });
+  });
+
+  it("详情合并步骤 / 待审批 / 失败原因；运行结束且没有 delta 时取最终输出（刷新后重连）", () => {
+    const steps: ChatStep[] = [step(1, "model_call", { model: "chat", durationMs: 100, output: { content: "", toolCalls: [] } })];
+    const detail = {
+      run: { ...run("r1", "succeeded", { finalOutput: "答案" }), pendingApproval: null },
+      steps,
+    };
+    const done = applyRunDetail(newAssistant("r1"), detail);
+    expect(done).toMatchObject({ phase: "done", text: "答案", steps, pendingApproval: null, failureReason: null });
+
+    // 详情先到、delta 后到：不重复追加
+    expect(applyRunEvent(done, { event: "delta", data: { text: "答案" } }).state.text).toBe("答案");
+
+    const waiting = applyRunDetail(newAssistant("r2"), {
+      run: { ...run("r2", "waiting_approval"), pendingApproval: { stepSeq: 2, toolCalls: [] } },
+      steps: [],
+    });
+    expect(waiting).toMatchObject({ phase: "waiting_approval", pendingApproval: { stepSeq: 2, toolCalls: [] } });
+  });
+
+  it("运行中已累加的 delta 不会被详情覆盖", () => {
+    const state = { ...newAssistant("r1"), text: "部分文本" };
+    const next = applyRunDetail(state, { run: { ...run("r1", "running"), pendingApproval: null }, steps: [] });
+    expect(next.text).toBe("部分文本");
   });
 });

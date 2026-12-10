@@ -14,7 +14,7 @@
 
 - [x] 3.1 `lib/run-events.ts` 的 `readRunEvents(response, onEvent)`，Playground 改用；验证：`tests/run-events.test.ts` 通过（多事件、跨 chunk 的半包、未知事件忽略），`e2e/playground.spec.ts` 通过
 - [x] 3.2 `lib/chat-model.ts` 的步骤归并；验证：`tests/chat-model.test.ts` 通过——普通工具 call + result 归一条并取 result 的耗时、敏感闸门 + 执行合并并标「已批准」、运行 approval_rejected 时标「已拒绝」、waiting_approval 时标「等待批准」、思考项带模型 / 耗时 / token、final 不单列、错误可见、合计步数与耗时
-- [ ] 3.3 `lib/chat-model.ts` 的历史还原与事件归约；验证：同文件新增用例通过——历史运行按时间正序还原为消息对、失败带原因、非终态标为进行中；`applyRunEvent` 处理 step / status / delta
+- [x] 3.3 `lib/chat-model.ts` 的历史还原与事件归约；验证：同文件新增用例通过——历史运行按时间正序还原为消息对、失败带原因、非终态标为进行中；`applyRunEvent` 处理 step / status / delta
 
 ## 4. 前端：聊天页
 
