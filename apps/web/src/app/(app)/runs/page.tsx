@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { listAgents } from "@/lib/server/agents";
 import { listRuns, type RunFilter } from "@/lib/server/runs";
 
@@ -24,7 +25,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
   if (!user) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">运行记录</h1>
+        <PageHeader title="运行记录" />
         <p className="text-muted-foreground">请先登录。</p>
       </div>
     );
@@ -45,7 +46,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="grid gap-8">
-      <h1 className="text-2xl font-semibold">运行记录</h1>
+      <PageHeader title="运行记录" description="全部智能体的运行与指标，可按智能体、状态、来源和时间筛选" />
 
       <form className="grid grid-cols-2 gap-3 rounded-lg border p-4 md:grid-cols-5" method="get">
         <label className="grid gap-1 text-sm">

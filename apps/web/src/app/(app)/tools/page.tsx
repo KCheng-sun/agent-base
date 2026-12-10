@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { listSources, listTools } from "@/lib/server/tools";
 import { HttpToolForm } from "./http-tool-form";
 import { McpSourceForm } from "./mcp-source-form";
@@ -15,7 +16,7 @@ export default async function ToolsPage() {
   if (!user || user.role !== "admin") {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">工具库</h1>
+        <PageHeader title="工具库" />
         <p className="text-muted-foreground">需要管理员权限。</p>
       </div>
     );
@@ -23,7 +24,7 @@ export default async function ToolsPage() {
   const [tools, sources] = await Promise.all([listTools(), listSources()]);
   return (
     <div className="grid gap-8">
-      <h1 className="text-2xl font-semibold">工具库</h1>
+      <PageHeader title="工具库" description="注册 MCP 源与 HTTP 工具；标记为敏感的工具调用需要审批" />
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">注册 MCP 源</h2>
         <McpSourceForm />

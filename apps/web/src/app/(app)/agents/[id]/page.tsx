@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { getAgent, listVersions } from "@/lib/server/agents";
 import { listProviders } from "@/lib/server/model-providers";
 import { listTools } from "@/lib/server/tools";
@@ -20,7 +21,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
   if (!user) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">智能体</h1>
+        <PageHeader title="智能体" />
         <p className="text-muted-foreground">请先登录。</p>
       </div>
     );
@@ -29,7 +30,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
   if (!agent) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">智能体不存在</h1>
+        <PageHeader title="智能体不存在" />
         <a href="/agents" className="underline">
           返回列表
         </a>
@@ -39,12 +40,14 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
   const [providers, tools, skills, versions] = await Promise.all([listProviders(), listTools(), listSkills(), listVersions(id)]);
   return (
     <div className="grid gap-8">
-      <div className="flex items-baseline justify-between">
-        <h1 className="text-2xl font-semibold">{agent.name}</h1>
-        <a href="/agents" className="text-sm underline">
-          返回列表
-        </a>
-      </div>
+      <PageHeader
+        title={agent.name}
+        actions={
+          <a href="/agents" className="text-sm underline">
+            返回列表
+          </a>
+        }
+      />
       <AgentEditForm
         agent={agent}
         providers={providers.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }))}

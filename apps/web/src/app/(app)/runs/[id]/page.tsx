@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { getRun } from "@/lib/server/runs";
 import { RunApprovalActions } from "./run-approval-actions";
 
@@ -17,7 +18,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   if (!user) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">运行详情</h1>
+        <PageHeader title="运行详情" />
         <p className="text-muted-foreground">请先登录。</p>
       </div>
     );
@@ -27,7 +28,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   if (!detail) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">运行详情</h1>
+        <PageHeader title="运行详情" />
         <p className="text-muted-foreground">运行不存在。</p>
       </div>
     );
@@ -39,9 +40,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
         <a href="/runs" className="text-sm text-muted-foreground underline">
           ← 运行记录
         </a>
-        <h1 className="text-2xl font-semibold">
-          {run.agentName} · {run.mode}
-        </h1>
+        <PageHeader title={`${run.agentName} · ${run.mode}`} />
         <p className={run.status === "failed" ? "text-red-600" : ""}>
           {run.status}
           {run.failureReason ? `（原因：${run.failureReason}）` : ""}

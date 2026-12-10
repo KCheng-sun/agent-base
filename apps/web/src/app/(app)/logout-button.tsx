@@ -1,21 +1,22 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { SidebarMenuButton } from "@/components/ui/sidebar";
 
 export function LogoutButton() {
   const router = useRouter();
   return (
-    <Button
-      variant="ghost"
-      size="sm"
+    <SidebarMenuButton
+      tooltip="退出登录"
       onClick={async () => {
         await fetch("/api/auth/logout", { method: "POST" });
         router.push("/login");
         router.refresh();
       }}
     >
-      退出登录
-    </Button>
+      <LogOut />
+      <span>退出登录</span>
+    </SidebarMenuButton>
   );
 }

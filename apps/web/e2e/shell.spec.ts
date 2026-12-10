@@ -1,0 +1,66 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { resetDb } from "../tests/setup";
+
+// 对应 openspec/changes/web-ui-redesign/specs/ui-app-shell/spec.md
+test.beforeEach(async ({ request }) => {
+  await resetDb();
+  await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+});
+
+async function loginAs(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByLabel("邮箱").fill(email);
+  await page.getByLabel("密码").fill(password);
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).toHaveURL(/\/agents/);
+}
+
+const nav = (page: Page) => page.getByRole("navigation");
+const centerY = async (el: Locator) => {
+  const box = await el.boundingBox();
+  return box!.y + box!.height / 2;
+};
+
+test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与主操作，详情页所属栏目高亮", async ({ page }) => {
+  await loginAs(page, "admin@example.com", "admin-password");
+  await page.request.post("/api/model-providers", {
+    data: { name: "stub", type: "openai-compatible", baseUrl: "http://localhost:9099/v1", apiKey: "sk-x", models: [{ id: "chat", contextWindow: 64000 }] },
+  });
+  const { providers } = (await (await page.request.get("/api/model-providers")).json()) as { providers: Array<{ id: string }> };
+  const { agent } = (await page.request
+    .post("/api/agents", { data: { name: "外壳", systemPrompt: "你是外壳。", providerId: providers[0]!.id, model: "chat" } })
+    .then((r) => r.json())) as { agent: { id: string } };
+  // 登录时页面已按"无供应商"渲染过，API 造完数据要刷新
+  await page.reload();
+
+  // 两组：常用四项 + 管理组两项（admin）
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "运行记录", "Playground", "Skill 库", "模型供应商", "工具库"]);
+  await expect(nav(page).getByText("管理", { exact: true })).toBeVisible();
+
+  // 页头：恰一个一级标题；切换按钮与标题、主操作在同一行，主操作在右侧
+  const h1 = page.getByRole("heading", { level: 1 });
+  await expect(h1).toHaveText("智能体");
+  await expect(h1).toHaveCount(1);
+  const trigger = page.getByRole("button", { name: "切换侧边栏" });
+  await expect(trigger).toBeVisible();
+  expect(Math.abs((await centerY(trigger)) - (await centerY(h1)))).toBeLessThan(6);
+  const create = page.getByRole("button", { name: "新建智能体" });
+  expect(Math.abs((await centerY(create)) - (await centerY(h1)))).toBeLessThan(6);
+  expect((await create.boundingBox())!.x).toBeGreaterThan((await h1.boundingBox())!.x + (await h1.boundingBox())!.width);
+
+  // 侧边栏底部：当前用户与退出
+  await expect(page.getByText("admin@example.com")).toBeVisible();
+  await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
+
+  // 详情页仍属于「智能体」
+  await page.goto(`/agents/${agent.id}`);
+  await expect(nav(page).getByRole("link", { name: "智能体" })).toHaveAttribute("aria-current", "page");
+  await expect(nav(page).getByRole("link", { name: "运行记录" })).not.toHaveAttribute("aria-current", "page");
+});
+
+test("外壳：member 的侧边栏没有管理组", async ({ page, request }) => {
+  await request.post("/api/users", { data: { email: "m@example.com", password: "member-password" } });
+  await loginAs(page, "m@example.com", "member-password");
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "运行记录", "Playground", "Skill 库"]);
+  await expect(nav(page).getByText("管理", { exact: true })).toHaveCount(0);
+});

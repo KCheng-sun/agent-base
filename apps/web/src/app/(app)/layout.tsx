@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { LogoutButton } from "./logout-button";
 import { NavLinks } from "./nav-links";
@@ -7,21 +8,40 @@ import { NavLinks } from "./nav-links";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   return (
-    <div className="min-h-screen">
-      <header className="border-b">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-6">
-          <Link href="/agents" className="font-semibold">
-            Agent Base
-          </Link>
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild size="lg">
+                <Link href="/agents">
+                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground">
+                    A
+                  </span>
+                  <span className="font-semibold">Agent Base</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
           <NavLinks admin={user?.role === "admin"} />
-          <div className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
-            {user ? <span>{user.email}</span> : null}
-            <LogoutButton />
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
-    </div>
+        </SidebarContent>
+        <SidebarFooter>
+          <p className="truncate px-2 text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden" title={user?.email}>
+            {user?.email}
+          </p>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <LogoutButton />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
+        <div className="mx-auto w-full max-w-7xl p-6 md:p-8">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 

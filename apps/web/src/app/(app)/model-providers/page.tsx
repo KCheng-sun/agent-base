@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { listProviders } from "@/lib/server/model-providers";
 import { ProviderForm } from "./provider-form";
 import { cookies } from "next/headers";
@@ -13,7 +14,7 @@ export default async function ModelProvidersPage() {
   if (!user || user.role !== "admin") {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">模型供应商</h1>
+        <PageHeader title="模型供应商" />
         <p className="text-muted-foreground">需要管理员权限。</p>
       </div>
     );
@@ -21,7 +22,7 @@ export default async function ModelProvidersPage() {
   const providers = await listProviders();
   return (
     <div className="grid gap-8">
-      <h1 className="text-2xl font-semibold">模型供应商</h1>
+      <PageHeader title="模型供应商" description="模型供应商及其可用模型；保存前可测试连接" />
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">新建供应商</h2>
         <ProviderForm />

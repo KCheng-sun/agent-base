@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { AgentCreateDialog } from "./agent-create-dialog";
+import { PageHeader } from "@/components/page-header";
 
 export const metadata: Metadata = { title: "智能体 · Agent Base" };
 
@@ -18,7 +19,7 @@ export default async function AgentsPage() {
   if (!user) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">智能体</h1>
+        <PageHeader title="智能体" />
         <p className="text-muted-foreground">请先登录。</p>
       </div>
     );
@@ -26,10 +27,7 @@ export default async function AgentsPage() {
   const [agents, providers] = await Promise.all([listAgents(), listProviders()]);
   return (
     <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">智能体</h1>
-        {providers.length > 0 ? <AgentCreateDialog providers={providers} /> : null}
-      </div>
+      <PageHeader title="智能体" description="创建草稿、发布版本，已发布的智能体可直接使用" actions={providers.length > 0 ? <AgentCreateDialog providers={providers} /> : undefined} />
       {providers.length === 0 ? <p className="text-sm text-muted-foreground">请先在「模型供应商」页添加供应商。</p> : null}
       {agents.length === 0 ? <p className="text-muted-foreground">还没有智能体。</p> : null}
       <ul aria-label="智能体列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

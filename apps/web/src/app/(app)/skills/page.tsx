@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { PageHeader } from "@/components/page-header";
 import { listSkills } from "@/lib/server/skills";
 import { SkillCreateForm } from "./skill-create-form";
 import { SkillEditor } from "./skill-editor";
@@ -15,7 +16,7 @@ export default async function SkillsPage() {
   if (!user) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold">Skill 库</h1>
+        <PageHeader title="Skill 库" />
         <p className="text-muted-foreground">请先登录。</p>
       </div>
     );
@@ -23,7 +24,7 @@ export default async function SkillsPage() {
   const skills = await listSkills();
   return (
     <div className="grid gap-8">
-      <h1 className="text-2xl font-semibold">Skill 库</h1>
+      <PageHeader title="Skill 库" description="管理可供智能体使用的 Skill" />
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">新建 Skill</h2>
         <SkillCreateForm />

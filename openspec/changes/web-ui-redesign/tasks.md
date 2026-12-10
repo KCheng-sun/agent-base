@@ -10,14 +10,14 @@
 - [x] 1.1 `globals.css` 按 design D1 更换令牌并新增 `--success` / `--warning` / `--info`（经 `@theme inline` 暴露为颜色工具类）；验证：`pnpm typecheck` 与 `pnpm build` 通过
 - [x] 1.2 `lib/ui/labels.ts`：枚举 → 中文标签与 Badge 变体的纯函数；验证：先写 `tests/ui-labels.test.ts`（供应商类型、传输方式、工具类型、运行 mode、运行状态全覆盖，未知取值原样返回）→ 运行失败 → 实现后通过
 - [x] 1.3 `Badge` 新增 `success` / `warning` / `info` 变体；验证：`pnpm typecheck` 通过
-- [ ] 1.4 `PageHeader`、`SectionTitle` 两个组件；验证：`pnpm typecheck` 通过，并已在样板页使用（见 3.1、3.2）
+- [x] 1.4 `PageHeader`、`SectionTitle` 两个组件；验证：`pnpm typecheck` 通过，并已在样板页使用（见 3.1、3.2）
 
 ## 2. 外壳与门禁
 
 - [x] 2.1 `pnpm shadcn add sidebar sheet separator skeleton tooltip`；验证：`components/ui/` 出现对应文件，`pnpm build` 通过
-- [ ] 2.2 先写 e2e `shell.spec.ts`：侧边栏分组（member 四项、admin 六项）、详情页「智能体」带 `aria-current="page"`、页头标题与主操作同行；验证：对当前代码运行 → 失败
-- [ ] 2.3 `(app)/layout.tsx` 改为 `SidebarProvider` + `Sidebar`（两组、admin 可见性、高亮、底部邮箱与退出），`PageHeader` 内含 `SidebarTrigger`，各页换用 `PageHeader`；README 中导航入口的描述同步；验证：2.2 的用例与 `auth.spec.ts` 通过
-- [ ] 2.4 `(app)/loading.tsx` 路由级骨架；验证：文件存在且 e2e 全过，DevTools 限速下手工看到一次骨架
+- [x] 2.2 先写 e2e `shell.spec.ts`：侧边栏分组（member 四项、admin 六项）、详情页「智能体」带 `aria-current="page"`、页头标题与主操作同行；验证：对当前代码运行 → 失败
+- [x] 2.3 `(app)/layout.tsx` 改为 `SidebarProvider` + `Sidebar`（两组、admin 可见性、高亮、底部邮箱与退出），`PageHeader` 内含 `SidebarTrigger`，各页换用 `PageHeader`；README 中导航入口的描述同步；验证：2.2 的用例与 `auth.spec.ts` 通过
+- [x] 2.4 `(app)/loading.tsx` 路由级骨架；验证：文件存在且 e2e 全过，DevTools 限速下手工看到一次骨架
 - [ ] 2.5 登录页分栏布局（产品名 + 非纯白背景面板 + 卡片）；验证：`auth.spec.ts` 通过，`a11y.spec.ts` 对 `/login` 零违规
 - [ ] 2.6 `@axe-core/playwright` + `e2e/a11y.spec.ts`：遍历登录页与各后台页，断言 axe（wcag2a、wcag2aa、wcag21aa、best-practice）零违规且 `main` 恰一个；修复 Playground 嵌套 `<main>`；验证：`pnpm test:e2e` 通过
 
