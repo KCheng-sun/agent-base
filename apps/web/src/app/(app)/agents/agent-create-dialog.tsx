@@ -1,27 +1,25 @@
 "use client";
 
-import { useRef } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AgentCreateForm, type Provider } from "./agent-create-form";
 
 export function AgentCreateDialog({ providers }: { providers: Provider[] }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const close = () => ref.current?.close();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   return (
-    <>
-      <Button onClick={() => ref.current?.showModal()}>新建智能体</Button>
-      <dialog
-        ref={ref}
-        aria-labelledby="agent-create-title"
-        className="m-auto w-[min(40rem,calc(100vw-2rem))] rounded-xl bg-background p-0 text-foreground shadow-lg"
-      >
-        <div className="grid gap-4 p-6">
-          <h2 id="agent-create-title" className="text-lg font-medium">
-            新建智能体草稿
-          </h2>
-          <AgentCreateForm providers={providers} onCreated={close} onCancel={close} />
-        </div>
-      </dialog>
-    </>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button>新建智能体</Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>新建智能体草稿</DialogTitle>
+          <DialogDescription>先保存为草稿，发布后即可在对话中使用。</DialogDescription>
+        </DialogHeader>
+        <AgentCreateForm providers={providers} onCreated={close} onCancel={close} />
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -28,15 +28,25 @@ test("创建草稿 → 发布 v1 → 修改后发布 v2 → 回滚到 v1", async
   await page.goto("/agents");
   await expect(page).toHaveURL(/\/agents/, { timeout: 60_000 });
 
-  // 创建草稿：走弹窗
-  await page.getByRole("button", { name: "新建智能体" }).click();
+  // 创建草稿：走弹窗；Esc 关闭后焦点回到触发按钮
+  const trigger = page.getByRole("button", { name: "新建智能体" });
   const dialog = page.getByRole("dialog", { name: "新建智能体" });
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("名称").fill("退款客服");
   await dialog.getByLabel("系统提示").fill("你是退款专员 v1");
-  await dialog.getByLabel("模型").selectOption("chat");
+  await dialog.getByLabel("模型").click();
+  await page.getByRole("option", { name: "chat" }).click();
   await dialog.getByRole("button", { name: "创建" }).click();
   await expect(dialog).toBeHidden();
+  // 成功提示 + 列表出现新卡片
+  await expect(page.getByText("已创建「退款客服」")).toBeVisible();
   await expect(page.getByRole("link", { name: "退款客服" })).toBeVisible({ timeout: 60_000 });
 
   // 进入编辑页

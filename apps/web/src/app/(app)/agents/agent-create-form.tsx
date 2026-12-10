@@ -2,9 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export type Provider = { id: string; name: string; models: Array<{ id: string }> };
 
@@ -20,14 +23,15 @@ export function AgentCreateForm({
   const router = useRouter();
   const [providerId, setProviderId] = useState(providers[0]!.id);
   const provider = providers.find((p) => p.id === providerId)!;
-  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    setMessage(null);
+    const name = String(fd.get("name") ?? "");
+    setError(null);
     setBusy(true);
     void (async () => {
       try {
@@ -35,7 +39,7 @@ export function AgentCreateForm({
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            name: String(fd.get("name") ?? ""),
+            name,
             systemPrompt: String(fd.get("systemPrompt") ?? ""),
             providerId,
             model: String(fd.get("model") ?? ""),
@@ -43,9 +47,11 @@ export function AgentCreateForm({
         });
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          setMessage({ kind: "error", text: body.error ?? "创建失败" });
+          // 表单内失败就地显示并保留输入
+          setError(body.error ?? "创建失败");
           return;
         }
+        toast.success(`已创建「${name}」`);
         form.reset();
         router.refresh();
         onCreated();
@@ -56,55 +62,52 @@ export function AgentCreateForm({
   }
 
   return (
-    <form className="grid gap-4" onSubmit={onCreate}>
-      <div className="grid gap-2">
+    <form className="grid gap-6 sm:grid-cols-2" onSubmit={onCreate}>
+      <div className="grid gap-2 sm:col-span-2">
         <Label htmlFor="agent-name">名称</Label>
         <Input id="agent-name" name="name" required placeholder="退款客服" />
       </div>
-      <div className="grid gap-2">
+      <div className="grid gap-2 sm:col-span-2">
         <Label htmlFor="agent-prompt">系统提示</Label>
-        <textarea
-          id="agent-prompt"
-          name="systemPrompt"
-          rows={4}
-          spellCheck={false}
-          placeholder="你是退款专员…"
-          className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
-        />
+        <Textarea id="agent-prompt" name="systemPrompt" rows={5} spellCheck={false} placeholder="你是退款专员…" className="min-h-28 font-mono" />
       </div>
-      <div className="grid gap-2 md:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor="agent-provider">供应商</Label>
-          <select
-            id="agent-provider"
-            value={providerId}
-            onChange={(e) => setProviderId(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm"
-          >
+      <div className="grid gap-2">
+        <Label htmlFor="agent-provider">供应商</Label>
+        <Select value={providerId} onValueChange={setProviderId}>
+          <SelectTrigger id="agent-provider" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
             {providers.map((p) => (
-              <option key={p.id} value={p.id}>
+              <SelectItem key={p.id} value={p.id}>
                 {p.name}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="agent-model">模型</Label>
-          <select id="agent-model" name="model" className="rounded-md border bg-background px-3 py-2 text-sm" required>
-            {provider.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id}
-              </option>
-            ))}
-          </select>
-        </div>
+          </SelectContent>
+        </Select>
       </div>
-      {message ? (
-        <p role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-          {message.text}
+      {/* 换供应商后模型列表变化：用 key 重挂，默认值回到该供应商的第一个模型 */}
+      <div className="grid gap-2" key={provider.id}>
+        <Label htmlFor="agent-model">模型</Label>
+        <Select name="model" defaultValue={provider.models[0]?.id}>
+          <SelectTrigger id="agent-model" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {provider.models.map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.id}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive sm:col-span-2">
+          {error}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 sm:col-span-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
           取消
         </Button>
