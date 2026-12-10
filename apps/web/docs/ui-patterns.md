@@ -7,10 +7,13 @@
 | 场景 | 用什么 | 规则 | 例子 |
 |---|---|---|---|
 | 列表页的「新建」，不超过 5 个字段、单步 | `Dialog`（模态弹窗） | 必须有 `DialogTitle`；Esc 可关；关闭后焦点回到触发按钮，页面不跳转 | 新建智能体、注册 MCP 源、注册 HTTP 工具、新建供应商、新建 Skill |
+| 列表里某一行的编辑 | 该行的 `Dialog` | 触发按钮写在「操作」列；标题带上记录名（`编辑 Skill「x」`） | Skill 的正文与附件 |
 | 多步、长文本或多分区的创建 / 编辑 | 独立页面 | 不做成弹窗 | 智能体详情页的配置 |
 | 某行的详情速览、筛选面板 | `Sheet`（侧边抽屉） | 必须有 `SheetTitle` | 目前未用，出现时照此 |
-| 删除等不可逆操作 | `AlertDialog`（确认框） | 标题 + 一句后果说明；「取消」不做任何变化；确认后执行并反馈 | 删除智能体 |
+| 删除等不可逆操作 | `AlertDialog`（确认框） | 标题 + 一句后果说明；「取消」不做任何变化；点确认后弹窗立即关闭，结果用 toast 反馈（不在弹窗里维持加载态） | 删除智能体 |
 | 悬停速览 / 点击看小内容 | `HoverCard` / `Popover` | 目前未用 | — |
+
+弹窗表单固定拆成两个文件：外层组件持有 `open` 状态、放 `DialogTrigger` / `DialogTitle` / `DialogDescription`，内层表单只管字段和提交，通过 `onCreated` / `onCancel` 回调通知外层关闭（见 `agents/agent-create-dialog.tsx` + `agent-create-form.tsx`）。弹窗页脚固定为「取消」（`variant="outline"`）+ 主按钮。
 
 同一类操作全站只用一种容器。依据：shadcn 官方 skill 的 `rules/composition.md`。
 
@@ -18,37 +21,49 @@
 
 | 情况 | 做法 | 不要 |
 |---|---|---|
-| 创建 / 更新成功 | `toast.success("已创建 …")`，然后 `router.refresh()` 刷新列表 | 只静默刷新 |
-| 表单提交被服务端拒绝 | 表单保持打开，就地显示错误，已填内容保留 | 关掉表单或清空 |
+| 创建 / 更新成功 | `toast.success("已创建「…」")`，然后 `router.refresh()` 刷新列表 | 只静默刷新 |
+| 表单提交被服务端拒绝 | 表单保持打开，就地显示错误（`role="alert"`），已填内容保留 | 关掉表单或清空 |
+| 只校验不保存的操作（「测试连接」） | 成功 `toast.success`；失败按上一行就地显示 | 成功也写进表单 |
 | 非表单操作失败（审批、开关、删除） | `toast.error(服务端返回的信息)` | `window.alert()`、`window.confirm()` |
 | 破坏性操作完成 | `toast.success` | — |
-| 请求进行中 | 触发按钮 `disabled` + Spinner；连点不重复请求 | 只靠 `busy` 变量不显示状态 |
+| 请求进行中 | 触发按钮 `disabled`，连点不重复请求 | 只靠 `busy` 变量不禁用按钮 |
+
+页面内的保存结果（编辑表单的「已保存」）保留在表单旁的 `role="status"` 文字里，不弹 toast。
 
 ## 3. 加载、空数据、状态
 
 - 路由切换时的加载：`(app)/loading.tsx` 的骨架屏，形状与真实布局一致。
 - 客户端取数：`Skeleton` 占位，不留空白。
-- 空状态：`Empty`（图标 + 标题 + 一句说明 + 有权限时的「新建」入口），不要只放一行灰字。
+- 空状态：`Empty`（图标 + 标题 + 一句说明 + 有权限时的「新建」入口），不要只放一行灰字。**列表为空时「新建」入口只放在空状态里，页头不放；列表非空后入口回到页头**——全屏始终只有一个同名按钮（读屏不困惑，e2e 严格模式也不冲突）。
 - 单字段布尔（如工具的「敏感」）：`Switch` 就地切换；成功 `toast.success`，失败回到原值并 `toast.error`。
 - 状态与类型：`Badge` 变体——成功 / 已发布 `success`，进行中 `info`，待审批 / 草稿 `warning`，失败 `destructive`。
+- 失败原因：`Alert variant="destructive"`（标题「运行失败」+ 原因），不用红色文字。
+- 需要用户处理的一块内容（如「待批准操作」）：`Card role="region" aria-label="…"`，用令牌色描边（`border-warning`）。**把带 `aria-label` 的容器换成 `Card` 之类的组件时，要把 `role` / `aria-label` 一起带上**，否则地标会丢。
+- 数值 0 且业务上表示「暂无」（排队中运行的耗时、Token）显示「—」。
 
 ## 4. 列表与表单
 
-- 多条同类记录用 `Table`（运行记录、工具、MCP 源、供应商、Skill）；智能体用等宽卡片网格。
+- 多条同类记录用 `Table`，外包一层 `Card className="gap-0 overflow-hidden py-0"`（运行记录、工具、MCP 源、供应商、Skill、版本）；智能体用等宽卡片网格。窄屏下表格在卡片内横向滚动。
+- 「操作」列右对齐；每行的同名按钮用 `aria-label="编辑 <记录名>"` 区分。
 - 筛选栏：`Select` / `Input` 与「筛选」按钮同一行；日期用浏览器原生日期框套 `Input` 样式，不引日历组件。
 - 表单：两栏栅格 `grid gap-6 sm:grid-cols-2`，长文本字段（提示词、Schema、Skill 正文）`sm:col-span-2`；标签在控件上方；错误文字在字段下方。
+- `Select`：Radix 不接受空串，「无 / 全部」这类空选项用固定占位值（`none`、`all`），提交前再换算回 `null`。上下级联动（供应商 → 模型）用受控 `value`，上级变化时把下级落到第一个合法值。
+- 复选列表：`Checkbox` + `Label htmlFor`（`className="font-normal"`），靠 `name` / `value` 参与表单提交。
+- Radix 的 `Select` / `Checkbox` 在 `<form>` 内会自带隐藏的原生控件参与提交，这是组件内部行为；页面代码里仍然不写原生控件。
 
 ## 5. 页面骨架
 
-- 每页以 `PageHeader` 开头：`h1` 标题 + 可选一行说明 + 右侧主操作。
-- 分区标题用 `SectionTitle`（`h2`）；卡片内标题用 `h3`。
+- 每页以 `PageHeader` 开头：`h1` 标题 + 可选一行说明 + 右侧主操作。只有一种记录的列表页，主操作就是它的「新建」。
+- 一页有两张表（工具库）：每张表上方一行「`SectionTitle` + 右侧该表的新建按钮」。
+- 详情 / 编辑页：`PageHeader`（标题为记录名）+ 若干分区，每个分区 = `SectionTitle`（`h2`）+ `Card`；卡片内标题用 `h3`。
 - 页边距 `p-6 md:p-8`，区块间距 `gap-6`。
 
 ## 6. 颜色与文案
 
 - 只用语义令牌：`bg-primary`、`text-success`、`bg-muted`、`border-border`……；不写 `bg-blue-600`、`bg-white` 这类调色板裸色类和内联颜色。
 - 下拉、复选、开关、弹窗只用 `src/components/ui/` 下的 shadcn 组件，不用浏览器原生控件。
-- 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户。
+- 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户；新增枚举先加映射和单测，再用到页面。
+- shadcn 组件自带的英文读屏文案（`dialog.tsx` / `sheet.tsx` / `sidebar.tsx` 的「Close」等）已改为中文；重新生成这些组件后要重改。
 
 ## 7. 新增页面的顺序
 
@@ -61,21 +76,34 @@
 7. 枚举文案：`labels.ts`
 8. 测试：先改 `apps/web/e2e/` 用例（含 `a11y.spec.ts` 的页面清单）让它失败，再改实现
 
+e2e 写法上踩过的坑：
+
+- `Select` 统一写成「点触发器 → 点 option」；标签有包含关系时（「模型」与「回退模型」）用 `getByLabel(…, { exact: true })`。
+- 页面内容里出现与导航同名的链接时，限定在地标内（`getByRole("navigation", { name: "主导航" })`）。
+- 不要用「页面里没有 `select`」判断是否用了原生控件（原因见 §4）。
+- dev 模式按需编译，冷访问 2–6 秒；`e2e/global-setup.ts` 开跑前预热了所有页面与接口，页面首个断言仍给 `timeout: 60_000`，其余不要靠加长超时掩盖问题。
+- `playwright test a.spec.ts b.spec.ts -g "…"` 的 `-g` 作用于所有文件，不匹配的用例会被静默跳过；多文件时不要带 `-g`。
+
 ## 8. 场景索引
 
 对应 `openspec/changes/web-ui-redesign/specs/ui-interaction-patterns/spec.md`：
 
 | 规格场景 | 本文位置 |
 |---|---|
-| 注册 HTTP 工具 | §1 |
+| 注册 HTTP 工具 | §1、§4 |
+| 注册 MCP 源 | §1、§4 |
 | 键盘关闭 | §1 |
-| 智能体详情 | §1 |
+| 智能体详情 | §1、§4、§5 |
+| 列表里编辑一条记录 | §1、§4 |
 | 新建智能体成功 | §2 |
 | 校验失败 | §2 |
-| 审批被拒绝 | §2 |
+| 测试连接 | §2 |
+| 审批被拒绝 | §2、§3 |
 | 删除智能体 | §1、§2 |
 | 重复点击 | §2 |
 | 首次进入 | §3 |
-| 空的 Skill 库 | §3 |
+| 空的 Skill 库 / 空的供应商 | §3 |
 | 切换敏感标记 | §3 |
+| 运行失败的原因 | §3 |
+| Playground 选择器 | §6 |
 | 查阅规则 | 本文件 |
