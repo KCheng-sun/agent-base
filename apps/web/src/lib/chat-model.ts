@@ -1,0 +1,140 @@
+/** 客户端用的运行详情形状：与 GET /api/runs/{id} 的 JSON 一致（不从 lib/server 导入，避免前端代码带上服务端模块）。 */
+export interface ChatStep {
+  seq: number;
+  type: string;
+  durationMs: number;
+  tokens: Record<string, number> | null;
+  model: string | null;
+  input: unknown;
+  output: unknown;
+  error: string | null;
+}
+
+export interface RunStatus {
+  status: string;
+  failureReason: string | null;
+}
+
+export type ProcessItem =
+  | {
+      kind: "model";
+      seq: number;
+      title: "思考";
+      model: string | null;
+      durationMs: number;
+      tokens: number | null;
+      content: string;
+      toolCalls: Array<{ name: string; args: unknown }>;
+      error: string | null;
+      note: null;
+    }
+  | {
+      kind: "tool";
+      seq: number;
+      title: string;
+      name: string;
+      args: unknown;
+      /** output 为 undefined 表示还没有对应的 tool_result（进行中，或停在审批闸门）。 */
+      output: unknown;
+      durationMs: number | null;
+      approval: "none" | "approved" | "waiting" | "rejected";
+      note: string | null;
+      error: string | null;
+    };
+
+type ToolItem = Extract<ProcessItem, { kind: "tool" }>;
+
+const toolInput = (s: ChatStep) => (s.input ?? {}) as { name?: string; args?: unknown };
+// 两次步骤的入参来自同一份运行快照，序列化后键序一致，直接比较字符串即可
+const sameArgs = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** 把一次运行的步骤归并成过程面板的条目。 */
+export function processItems(steps: ChatStep[], run: RunStatus): ProcessItem[] {
+  const items: ProcessItem[] = [];
+  for (const s of [...steps].sort((a, b) => a.seq - b.seq)) {
+    if (s.type === "model_call") {
+      const out = (s.output ?? {}) as { content?: unknown; toolCalls?: Array<{ name?: string; args?: unknown }> };
+      items.push({
+        kind: "model",
+        seq: s.seq,
+        title: "思考",
+        model: s.model,
+        durationMs: s.durationMs,
+        tokens: s.tokens?.totalTokens ?? null,
+        content: typeof out.content === "string" ? out.content : "",
+        toolCalls: (out.toolCalls ?? []).map((c) => ({ name: c.name ?? "", args: c.args })),
+        error: s.error,
+        note: null,
+      });
+    } else if (s.type === "tool_call") {
+      const { name, args } = toolInput(s);
+      const prev = items[items.length - 1];
+      // 敏感工具：审批闸门之后紧跟一条同名同参的调用，即批准后的实际执行 → 合并
+      if (prev?.kind === "tool" && prev.output === undefined && prev.name === name && sameArgs(prev.args, args)) {
+        prev.approval = "approved";
+        prev.note = "敏感 · 已批准";
+      } else {
+        items.push({
+          kind: "tool",
+          seq: s.seq,
+          title: `调用工具 ${name}`,
+          name: name ?? "",
+          args,
+          output: undefined,
+          durationMs: null,
+          approval: "none",
+          note: null,
+          error: s.error,
+        });
+      }
+    } else if (s.type === "tool_result") {
+      const { name, args } = toolInput(s);
+      const open = items.findLast(
+        (it): it is ToolItem => it.kind === "tool" && it.output === undefined && it.name === name && sameArgs(it.args, args),
+      );
+      if (open) {
+        open.durationMs = s.durationMs;
+        open.output = s.output;
+        open.error = s.error;
+      } else {
+        items.push({
+          kind: "tool",
+          seq: s.seq,
+          title: "工具返回",
+          name: name ?? "",
+          args,
+          output: s.output,
+          durationMs: s.durationMs,
+          approval: "none",
+          note: null,
+          error: s.error,
+        });
+      }
+    }
+    // final 就是回答本身，不单列
+  }
+  // 没有后续同名调用的闸门：等待批准，或已被拒绝
+  for (const it of items) {
+    if (it.kind === "tool" && it.output === undefined && it.approval === "none") {
+      if (run.status === "waiting_approval") {
+        it.approval = "waiting";
+        it.note = "等待批准";
+      } else if (run.status === "failed" && run.failureReason === "approval_rejected") {
+        it.approval = "rejected";
+        it.note = "已拒绝";
+      }
+    }
+  }
+  return items;
+}
+
+/** 面板标题用的合计：归并后的步数与耗时之和。 */
+export function processSummary(items: ProcessItem[]): { count: number; totalMs: number } {
+  return { count: items.length, totalMs: items.reduce((sum, it) => sum + (it.durationMs ?? 0), 0) };
+}
+
+/** 运行中的状态行：取最后一步的类型。 */
+export function runningLabel(items: ProcessItem[]): string {
+  const last = items[items.length - 1];
+  return !last || last.kind === "model" ? "思考中…" : `调用工具 ${last.name}…`;
+}
