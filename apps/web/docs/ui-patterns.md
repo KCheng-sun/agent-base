@@ -49,6 +49,7 @@
 - 表单：两栏栅格 `grid gap-6 sm:grid-cols-2`，长文本字段（提示词、Schema、Skill 正文）`sm:col-span-2`；标签在控件上方；错误文字在字段下方。
 - `Select`：Radix 不接受空串，「无 / 全部」这类空选项用固定占位值（`none`、`all`），提交前再换算回 `null`。上下级联动（供应商 → 模型）用受控 `value`，上级变化时把下级落到第一个合法值。
 - 复选列表：`Checkbox` + `Label htmlFor`（`className="font-normal"`），靠 `name` / `value` 参与表单提交。
+- 在 `Card` 上分栏必须同时写 `grid`（如 `md:grid md:grid-cols-2`）：`Card` 自带 `flex flex-col`，只写 `grid-cols-*` 不会生效。并排的两栏加 `content-start`，否则矮的一栏会被撑到下面。
 - Radix 的 `Select` / `Checkbox` 在 `<form>` 内会自带隐藏的原生控件参与提交，这是组件内部行为；页面代码里仍然不写原生控件。
 
 ## 5. 页面骨架
@@ -56,6 +57,8 @@
 - 每页以 `PageHeader` 开头：`h1` 标题 + 可选一行说明 + 右侧主操作。只有一种记录的列表页，主操作就是它的「新建」。
 - 一页有两张表（工具库）：每张表上方一行「`SectionTitle` + 右侧该表的新建按钮」。
 - 详情 / 编辑页：`PageHeader`（标题为记录名）+ 若干分区，每个分区 = `SectionTitle`（`h2`）+ `Card`；卡片内标题用 `h3`。
+- `PageHeader` 固定为「切换侧边栏按钮 + 竖分隔线 + 标题」，不要让按钮紧贴标题。
+- `Card` 默认**没有横向内边距**：内容放进 `CardHeader` / `CardContent` / `CardFooter`，或显式写 `px-6`（`px-4`）；直接放子元素又只写 `gap-6`，内容会贴着左右边框。
 - 页边距 `p-6 md:p-8`，区块间距 `gap-6`。
 
 ## 6. 颜色与文案
@@ -63,6 +66,7 @@
 - 只用语义令牌：`bg-primary`、`text-success`、`bg-muted`、`border-border`……；不写 `bg-blue-600`、`bg-white` 这类调色板裸色类和内联颜色。
 - 下拉、复选、开关、弹窗只用 `src/components/ui/` 下的 shadcn 组件，不用浏览器原生控件。
 - 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户；新增枚举先加映射和单测，再用到页面。
+- 数值带单位时用半角空格隔开（`150 ms`、`5 Token`），全站一致。
 - shadcn 组件自带的英文读屏文案（`dialog.tsx` / `sheet.tsx` / `sidebar.tsx` 的「Close」等）已改为中文；重新生成这些组件后要重改。
 
 ## 7. 新增页面的顺序
@@ -83,7 +87,10 @@ e2e 写法上踩过的坑：
 - 不要用「页面里没有 `select`」判断是否用了原生控件（原因见 §4）。
 - dev 模式按需编译，冷访问 2–6 秒；`e2e/global-setup.ts` 开跑前预热了所有页面与接口，页面首个断言仍给 `timeout: 60_000`，其余不要靠加长超时掩盖问题。
 - `playwright test a.spec.ts b.spec.ts -g "…"` 的 `-g` 作用于所有文件，不匹配的用例会被静默跳过；多文件时不要带 `-g`。
-- 样式改动后跑 `pnpm test:e2e:visual` 与基线比对（登录页与各后台页共 13 张，在 `e2e/visual/pages.spec.ts-snapshots/`）；是有意改的就用 `pnpm test:e2e:visual -- --update-snapshots` 更新并把新基线一起提交。基线依赖本机字体渲染，所以不进默认的 `test:e2e`。
+- `getByText(x).first()` 可能选中隐藏元素（表单里 Radix Select 自带的隐藏 `<option>` 就排在表格前面），等内容用 `getByText(x).filter({ visible: true }).first()`，或限定到表格 / 地标内。
+- 给 pnpm 脚本传参不要加 `--`（会被原样转给 Playwright，变成用例过滤器）：`pnpm test:e2e:visual --update-snapshots`。
+- 截图用例里，页面上会出现的随机值（端口、时间）在造数据时写死。
+- 样式改动后跑 `pnpm test:e2e:visual` 与基线比对（登录页与各后台页共 13 张，在 `e2e/visual/pages.spec.ts-snapshots/`）；是有意改的就用 `pnpm test:e2e:visual --update-snapshots` 更新并把新基线一起提交。基线依赖本机字体渲染，所以不进默认的 `test:e2e`。
 
 ## 8. 场景索引
 

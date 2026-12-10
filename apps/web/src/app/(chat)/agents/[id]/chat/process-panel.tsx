@@ -19,10 +19,10 @@ function Row({ item }: { item: ProcessItem }) {
           <span className="font-medium">{item.title}</span>
           {item.kind === "model" ? (
             <span className="text-xs text-muted-foreground">
-              {item.model} · {item.durationMs}ms{item.tokens === null ? "" : ` · ${item.tokens} tokens`}
+              {item.model} · {item.durationMs} ms{item.tokens === null ? "" : ` · ${item.tokens} tokens`}
             </span>
           ) : item.durationMs === null ? null : (
-            <span className="text-xs text-muted-foreground">{item.durationMs}ms</span>
+            <span className="text-xs text-muted-foreground">{item.durationMs} ms</span>
           )}
           {item.note ? (
             <Badge variant={approvalTone === "rejected" ? "destructive" : approvalTone === "waiting" ? "outline" : "secondary"}>{item.note}</Badge>

@@ -57,7 +57,7 @@ export function ApiKeyButton({ agentId, hasApiKey }: { agentId: string; hasApiKe
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="grid gap-2">
+    <div className="grid justify-start gap-2">
       <Button
         type="button"
         variant="outline"

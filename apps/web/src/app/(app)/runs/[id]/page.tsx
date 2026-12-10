@@ -64,7 +64,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
       </div>
 
       {run.pendingApproval ? (
-        <Card role="region" aria-label="待批准操作" className="gap-3 border-warning">
+        <Card role="region" aria-label="待批准操作" className="gap-3 border-warning px-4">
           <h2 className="text-lg font-medium">待批准操作（敏感工具）</h2>
           <ol className="grid gap-2">
             {run.pendingApproval.toolCalls.map((t) => (
@@ -85,7 +85,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
             ["输入", run.input],
             ["最终输出", run.finalOutput ?? "—"],
             ["Token", run.tokens ? String(run.tokens) : "—"],
-            ["执行耗时", run.executionMs ? `${run.executionMs}ms` : "—"],
+            ["执行耗时", run.executionMs ? `${run.executionMs} ms` : "—"],
             ["创建时间", new Date(run.createdAt).toLocaleString("zh-CN")],
             ["结束时间", run.finishedAt ? new Date(run.finishedAt).toLocaleString("zh-CN") : "—"],
           ].map(([k, v]) => (
@@ -108,7 +108,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
                     #{s.seq} {stepTypeLabel(s.type)}
                   </span>
                   {s.model ? <span className="text-muted-foreground"> · {s.model}</span> : null}
-                  <span className="text-muted-foreground tabular-nums"> · {s.durationMs}ms</span>
+                  <span className="text-muted-foreground tabular-nums"> · {s.durationMs} ms</span>
                   {s.tokens ? <span className="text-muted-foreground tabular-nums"> · {s.tokens.totalTokens} Token</span> : null}
                   {s.error ? <span className="text-destructive"> · 错误：{s.error}</span> : null}
                 </summary>

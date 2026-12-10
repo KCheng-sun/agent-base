@@ -105,7 +105,7 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
     <form className="grid gap-8">
       <section className="grid gap-4">
         <SectionTitle>基本信息</SectionTitle>
-        <Card className="gap-6">
+        <Card className="gap-6 px-6">
           <div className="grid gap-6 md:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="edit-name">名称</Label>
@@ -177,8 +177,8 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
 
       <section className="grid gap-4">
         <SectionTitle>挂载</SectionTitle>
-        <Card className="gap-6 md:grid-cols-2">
-          <div className="grid gap-3">
+        <Card className="gap-6 px-6 md:grid md:grid-cols-2">
+          <div className="grid content-start gap-3">
             <span className="text-sm font-medium">工具</span>
             {tools.length === 0 ? <p className="text-sm text-muted-foreground">工具库为空。</p> : null}
             {tools.map((t) => (
@@ -191,7 +191,7 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
               </div>
             ))}
           </div>
-          <div className="grid gap-3">
+          <div className="grid content-start gap-3">
             <span className="text-sm font-medium">Skills</span>
             {skills.length === 0 ? <p className="text-sm text-muted-foreground">Skill 库为空。</p> : null}
             {skills.map((s) => (
@@ -208,7 +208,7 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
 
       <section className="grid gap-4">
         <SectionTitle>运行策略</SectionTitle>
-        <Card className="gap-6 sm:grid-cols-2 lg:grid-cols-5">
+        <Card className="gap-6 px-6 sm:grid sm:grid-cols-2 lg:grid-cols-5">
           <PolicyField label="最大步数" name="maxSteps" defaultValue={agent.policy.maxSteps} min={1} />
           <PolicyField label="超时（毫秒）" name="timeoutMs" defaultValue={agent.policy.timeoutMs} min={1000} />
           <PolicyField label="单个工具超时（毫秒）" name="perToolTimeoutMs" defaultValue={agent.policy.perToolTimeoutMs} min={100} />

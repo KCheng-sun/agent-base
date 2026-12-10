@@ -101,6 +101,11 @@ test("运行列表：表格呈现；四种状态徽标颜色互不相同；空�
     await expect(table.getByText(label, { exact: true })).toHaveClass(new RegExp(token));
   }
 
+  // 未结束的运行耗时为 0：耗时列显示「—」，而不是「0 ms」
+  for (const label of ["进行中", "待审批"]) {
+    await expect(table.getByRole("row").filter({ hasText: label }).getByRole("cell").nth(5)).toHaveText("—");
+  }
+
   // 筛选到空结果：空状态 + 清除入口
   await page.getByLabel("状态").click();
   await page.getByRole("option", { name: "排队中" }).click();

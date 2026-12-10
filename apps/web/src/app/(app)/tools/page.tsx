@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { Plug, Wrench } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Card } from "@/components/ui/card";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { paramLocationLabel, sourceKindLabel, toolKindLabel } from "@/lib/ui/labels";
 import { listSources, listTools } from "@/lib/server/tools";
@@ -39,8 +41,21 @@ export default async function ToolsPage() {
     <div className="grid gap-8">
       <PageHeader title="工具库" description="注册 MCP 源与 HTTP 工具；标记为敏感的工具调用需要审批" />
       <section className="grid gap-4">
-        <SectionHeader title="工具列表" action={<HttpToolDialog />} />
-        {tools.length === 0 ? <p className="text-sm text-muted-foreground">还没有工具。注册 MCP 源或 HTTP 工具后会出现在这里。</p> : null}
+        <SectionHeader title="工具列表" action={tools.length > 0 ? <HttpToolDialog /> : undefined} />
+        {tools.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Wrench />
+              </EmptyMedia>
+              <EmptyTitle>还没有工具</EmptyTitle>
+              <EmptyDescription>注册 MCP 源或 HTTP 工具后会出现在这里。</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <HttpToolDialog />
+            </EmptyContent>
+          </Empty>
+        ) : null}
         {tools.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0">
             <Table>
@@ -76,8 +91,21 @@ export default async function ToolsPage() {
         ) : null}
       </section>
       <section className="grid gap-4">
-        <SectionHeader title="MCP 源" action={<McpSourceDialog />} />
-        {sources.length === 0 ? <p className="text-sm text-muted-foreground">还没有 MCP 源。</p> : null}
+        <SectionHeader title="MCP 源" action={sources.length > 0 ? <McpSourceDialog /> : undefined} />
+        {sources.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Plug />
+              </EmptyMedia>
+              <EmptyTitle>还没有 MCP 源</EmptyTitle>
+              <EmptyDescription>注册后自动发现其中的工具。</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <McpSourceDialog />
+            </EmptyContent>
+          </Empty>
+        ) : null}
         {sources.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0">
             <Table>

@@ -202,7 +202,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                       <TableCell className="text-muted-foreground">{runModeLabel(r.mode)}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.stepCount}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.tokens ?? "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{r.executionMs === null ? "—" : `${r.executionMs} ms`}</TableCell>
+                      <TableCell className="text-right tabular-nums">{r.executionMs ? `${r.executionMs} ms` : "—"}</TableCell>
                       <TableCell className="text-muted-foreground tabular-nums">{new Date(r.createdAt).toLocaleString("zh-CN")}</TableCell>
                     </TableRow>
                   );

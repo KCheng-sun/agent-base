@@ -2,11 +2,25 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createDb } from "@agent-base/db";
+import { createExampleMcpServer } from "@agent-base/example-mcp";
 import { resetDb } from "../../tests/setup";
 import { loadDotEnv } from "../env";
 
 loadDotEnv();
 const db = createDb(process.env.TEST_DATABASE_URL!);
+// 注册 MCP 源会真的去连地址做工具发现：和 tools.spec 一样起一个真实的示例 MCP 服务。
+// 端口写死：地址会出现在页面上，随机端口会让基线每次都不同
+const MCP_PORT = 9555;
+const mcp = createExampleMcpServer();
+
+test.beforeAll(async () => {
+  await new Promise<void>((resolve) => mcp.listen(MCP_PORT, "127.0.0.1", resolve));
+});
+test.afterAll(() => {
+  mcp.closeAllConnections();
+  mcp.close();
+});
+const mcpUrl = `http://127.0.0.1:${MCP_PORT}/mcp`;
 // 基线要可重复：页面上出现的每个时间都写死成同一刻
 const T = new Date("2026-01-15T08:30:00Z");
 const STUB = { name: "stub-llm", type: "openai-compatible", baseUrl: "http://127.0.0.1:9099/v1", apiKey: "sk-x", models: [{ id: "chat", contextWindow: 64000 }] };
@@ -21,10 +35,10 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/agents/, { timeout: 60_000 });
 }
 
-/** 等到真实内容出现（而不是骨架屏）且网络空闲再返回。 */
+/** 等到真实内容出现（而不是骨架屏）且网络空闲再返回。只认可见元素：隐藏的原生 <option> 等也可能包含同样的文字。 */
 async function open(page: Page, path: string, ready: string) {
   await page.goto(path);
-  await expect(page.getByText(ready).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(ready).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
 }
 
@@ -46,7 +60,7 @@ async function seed(request: APIRequestContext) {
   await request.post("/api/tools", {
     data: { name: "查订单", method: "GET", url: "http://127.0.0.1:9099/orders", inputSchema: { type: "object" }, paramLocation: "query" },
   });
-  await request.post("/api/tool-sources", { data: { name: "example-mcp", transport: "http", url: "http://127.0.0.1:8090/mcp" } });
+  await request.post("/api/tool-sources", { data: { name: "example-mcp", transport: "http", url: mcpUrl } });
   await db.execute(sql`update agent_versions set created_at = ${T}`);
   const [okId, failedId, runningId] = [randomUUID(), randomUUID(), randomUUID()];
   await db.execute(
@@ -87,6 +101,11 @@ test.describe("空状态", () => {
     await postJson(request, "/api/model-providers", STUB);
     await open(page, "/agents", "还没有智能体");
     await shot(page, "agents-empty");
+  });
+
+  test("工具库为空", async ({ page }) => {
+    await open(page, "/tools", "还没有工具");
+    await shot(page, "tools-empty");
   });
 });
 
