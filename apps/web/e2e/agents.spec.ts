@@ -110,3 +110,62 @@ test("智能体页：卡片网格，仅已发布有「使用」；导航栏高�
   await expect(playgroundLink).toHaveAttribute("aria-current", "page");
   await expect(runsLink).not.toHaveAttribute("aria-current", "page");
 });
+
+test("智能体页：已发布为成功色、草稿为中性色；卡片等宽，390px 下每行一张", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  const { providers } = (await (await page.request.get("/api/model-providers")).json()) as { providers: Array<{ id: string }> };
+  const create = (name: string) =>
+    page.request
+      .post("/api/agents", { data: { name, systemPrompt: `你是${name}。`, providerId: providers[0]!.id, model: "chat" } })
+      .then((r) => r.json())
+      .then((b: { agent: { id: string } }) => b.agent);
+  for (const name of ["甲", "乙"]) {
+    const a = await create(`上线${name}`);
+    expect((await page.request.post(`/api/agents/${a.id}/publish`)).ok()).toBe(true);
+  }
+  await create("草稿丙");
+  await create("草稿丁");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/agents");
+  const cards = page.getByRole("list", { name: "智能体列表" });
+  await expect(cards.getByRole("link", { name: "草稿丁" })).toBeVisible({ timeout: 60_000 });
+
+  // 语义色：已发布 = 成功色，草稿 = 中性色
+  await expect(cards.getByText("已发布", { exact: true }).first()).toHaveClass(/text-success/);
+  await expect(cards.getByText("草稿", { exact: true }).first()).toHaveClass(/text-secondary-foreground/);
+
+  // 等宽卡片
+  const widths = await cards.getByRole("listitem").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+  expect(widths).toHaveLength(4);
+  expect(new Set(widths).size).toBe(1);
+
+  // 390px：每行一张
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tops = await cards.getByRole("listitem").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(4);
+});
+
+test("智能体页：空列表显示空状态，全页只有一个「新建智能体」入口", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  await page.goto("/agents");
+  const empty = page.locator("[data-slot=empty]");
+  await expect(empty).toBeVisible({ timeout: 60_000 });
+  await expect(empty.getByText("还没有智能体")).toBeVisible();
+  const create = page.getByRole("button", { name: "新建智能体" });
+  await expect(create).toHaveCount(1);
+  await expect(empty.getByRole("button", { name: "新建智能体" })).toBeVisible();
+  await create.click();
+  await expect(page.getByRole("dialog", { name: "新建智能体" })).toBeVisible();
+});
+
+test("智能体页：没有模型供应商时，空状态引导管理员去添加，且没有「新建智能体」", async ({ page }) => {
+  await login(page);
+  await page.goto("/agents");
+  const empty = page.locator("[data-slot=empty]");
+  await expect(empty).toBeVisible({ timeout: 60_000 });
+  await expect(empty.getByRole("link", { name: "模型供应商" })).toHaveAttribute("href", "/model-providers");
+  await expect(page.getByRole("button", { name: "新建智能体" })).toHaveCount(0);
+});

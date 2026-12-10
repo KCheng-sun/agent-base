@@ -30,7 +30,9 @@ test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与�
   const { agent } = (await page.request
     .post("/api/agents", { data: { name: "外壳", systemPrompt: "你是外壳。", providerId: providers[0]!.id, model: "chat" } })
     .then((r) => r.json())) as { agent: { id: string } };
-  // 登录时页面已按"无供应商"渲染过，API 造完数据要刷新
+  // 页头的主操作只在列表非空时出现（空列表时入口在空状态里）
+  await page.request.post("/api/agents", { data: { name: "甲", systemPrompt: "你是甲。", providerId: providers[0]!.id, model: "chat" } });
+  // 登录时页面已按空列表渲染过，API 造完数据要刷新
   await page.reload();
 
   // 两组：常用四项 + 管理组两项（admin）
