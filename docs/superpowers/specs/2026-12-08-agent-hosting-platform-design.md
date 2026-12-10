@@ -83,7 +83,7 @@ packages/db     Postgres schema 与查询
 | **Tool** | 平台级注册，Agent 挂载引用。两种来源：MCP server（HTTP / SSE 传输）或 HTTP 调用 + JSON Schema 参数。可标记 `sensitive`（调用前需人工批准）。工具凭证加密存在平台级配置里 |
 | **Skill** | 平台级共享库里的 markdown 操作手册 + 可选附件；Agent 挂载引用，内容注入系统提示。第一版全部常驻注入，按需加载不做 |
 | **RunPolicy** | `maxSteps`、`timeoutMs`、`perToolTimeoutMs`、`maxRetries`、`tokenBudget`、`fallbackModel`、需批准的工具集合 |
-| **Run** | 一次从输入到最终输出的完整循环；状态机：`queued → running → succeeded \| failed \| waiting_approval → running`。带 `mode`：`api \| playground \| evaluation`，**只有 `api` 计入生产指标与告警** |
+| **Run** | 一次从输入到最终输出的完整循环；状态机：`queued → running → succeeded \| failed \| waiting_approval → running`。带 `mode`：`api \| playground \| evaluation \| chat`，**`api` 与 `chat` 计入生产指标与告警**（`chat` = 登录用户在「使用」聊天页发起，2026-12-09 修订） |
 | **Step** | 运行中的一步：`model_call \| tool_call \| tool_result \| final`，含 tokens、latency、error |
 | **Session** | 可选的多轮对话历史；Run 可归属某 Session |
 | **Dataset / Case / Evaluation** | 用例集；用例（输入 + 期望 + 元数据）；对某版本的一次评测（逐用例分数 + judge 理由） |
@@ -122,6 +122,7 @@ loop:
 - 保存 = 草稿。「发布」= 不可变版本 + 版本号。「生产」指针始终指向某版本。
 - **每个 Agent 一个稳定的 API key**（平台签发），调用默认打到生产版本，可带 `version` 参数钉住某版本；发布新版本不需要调用方换 key。
 - Playground：以草稿或任一已发布版本对话调试。
+- 「使用」：已发布智能体的独立聊天页，登录用户与**生产版本**对话，过程步骤级可见、敏感工具就地审批（见 [聊天页设计](./2026-12-09-agent-chat-page-design.md)，2026-12-09 增补）。
 - 首次启动种子数据：一个内置 MCP 示例 server（时间 / 计算 / echo 之类）+ 一个挂了它的示例 Agent。
 
 ### 5.5 接口与鉴权
@@ -129,9 +130,9 @@ loop:
 外部（供业务系统调用）：
 - `POST /v1/agents/{id}/runs`：输入 message，可带 `session_id` → 返回 `run_id`（异步）。
 - `GET /v1/runs/{id}`：状态与结果。
-- `GET /v1/runs/{id}/events`：SSE，事件包含步骤事件和文本增量；playground 的对话也走这条流。
+- `GET /v1/runs/{id}/events`：SSE，事件包含步骤事件和文本增量；playground 与「使用」聊天页的对话也走这条流。
 
-内部（页面用）：agents CRUD、publish、rollback、runs 列表 / 详情、datasets / evaluations、alert rules、approvals。
+内部（页面用）：agents CRUD、publish、rollback、runs 列表 / 详情、`POST /api/agents/{id}/chat/runs`（聊天页发起，钉生产版本，mode = chat）、datasets / evaluations、alert rules、approvals。
 
 鉴权：第一版邮箱密码 + 两种角色；外部调用用 API key。**仅 `admin` 可做**：用户管理、模型供应商配置（含密钥）。其余（智能体、工具及其凭证、skills、评测、告警）两种角色都可。按需求文档四类人员的细粒度权限延后。
 
