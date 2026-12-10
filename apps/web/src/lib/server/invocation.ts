@@ -4,6 +4,30 @@ import { agents, agent_versions, runs } from "@agent-base/db/schema";
 import { db } from "./db";
 
 export type StartRunError = "unauthorized" | "no_version" | "version_not_found";
+export type RunTarget = { versionId: string; policy: Record<string, unknown> };
+export type RunTargetError = Exclude<StartRunError, "unauthorized">;
+
+/** 发起运行时的版本解析：指定版本则钉住，否则取生产版本。智能体不存在（或已删除）返回 undefined。 */
+export async function resolveRunTarget(agentId: string, version?: number): Promise<RunTarget | { error: RunTargetError } | undefined> {
+  const [agent] = await db
+    .select({ productionVersionId: agents.production_version_id })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
+  if (!agent) return undefined;
+  const versionId =
+    version !== undefined
+      ? (
+          await db
+            .select({ id: agent_versions.id })
+            .from(agent_versions)
+            .where(and(eq(agent_versions.agent_id, agentId), eq(agent_versions.version, version)))
+        )[0]?.id
+      : (agent.productionVersionId ?? undefined);
+  if (!versionId) return { error: version !== undefined ? "version_not_found" : "no_version" };
+  const [v] = await db.select().from(agent_versions).where(eq(agent_versions.id, versionId));
+  if (!v) return { error: "no_version" };
+  return { versionId, policy: (v.config as { policy?: Record<string, unknown> }).policy ?? {} };
+}
 
 export interface StartRunInput {
   agentId: string;
@@ -22,32 +46,17 @@ export async function startExternalRun(input: StartRunInput): Promise<{ runId: s
     .where(and(eq(agents.id, input.agentId), eq(agents.api_key_hash, hash), isNull(agents.deleted_at)));
   if (!agent) return { error: "unauthorized" };
 
-  let versionId: string;
-  let policy: Record<string, unknown>;
-  if (input.version !== undefined) {
-    const [v] = await db
-      .select()
-      .from(agent_versions)
-      .where(and(eq(agent_versions.agent_id, agent.id), eq(agent_versions.version, input.version)));
-    if (!v) return { error: "version_not_found" };
-    versionId = v.id;
-    policy = (v.config as { policy: Record<string, unknown> }).policy;
-  } else {
-    if (!agent.production_version_id) return { error: "no_version" };
-    versionId = agent.production_version_id;
-    const [v] = await db.select().from(agent_versions).where(eq(agent_versions.id, versionId));
-    if (!v) return { error: "no_version" };
-    policy = (v.config as { policy: Record<string, unknown> }).policy;
-  }
+  const target = await resolveRunTarget(agent.id, input.version);
+  if (!target || "error" in target) return { error: target && "error" in target ? target.error : "no_version" };
 
   const runId = randomUUID();
   await db.insert(runs).values({
     id: runId,
     agent_id: agent.id,
-    agent_version_id: versionId,
+    agent_version_id: target.versionId,
     mode: "api",
     status: "queued",
-    policy: (policy ?? {}) as Record<string, unknown>,
+    policy: target.policy,
     input: input.message,
     session_id: input.sessionId ?? null,
   });

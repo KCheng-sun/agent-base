@@ -5,6 +5,7 @@ import { POST as startRunRoute } from "../src/app/v1/agents/[id]/runs/route";
 import { GET as getRunRoute } from "../src/app/v1/runs/[id]/route";
 import { createAgent, issueApiKey, publishAgent, type AgentView, type VersionView } from "../src/lib/server/agents";
 import { db } from "../src/lib/server/db";
+import { resolveRunTarget } from "../src/lib/server/invocation";
 import { mustCookie, post, resetDb } from "./setup";
 import { POST as setupRoute } from "../src/app/api/auth/setup/route";
 
@@ -98,6 +99,28 @@ describe("/v1 外部发起", () => {
     expect(ok.status).toBe(201);
     const body = (await ok.json()) as { run_id: string };
     expect(await runRow(body.run_id)).toMatchObject({ agent_version_id: version1, status: "queued" });
+  });
+});
+
+describe("resolveRunTarget", () => {
+  const POLICY = { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null };
+
+  it("未指定版本：取生产版本的 id 与 policy", async () => {
+    const { agentId, version1 } = await seedPublishedAgent();
+    expect(await resolveRunTarget(agentId)).toEqual({ versionId: version1, policy: POLICY });
+  });
+
+  it("指定版本：返回该版本；不存在的版本与未发布都给出对应错误", async () => {
+    const { agentId, version1 } = await seedPublishedAgent();
+    expect(await resolveRunTarget(agentId, 1)).toEqual({ versionId: version1, policy: POLICY });
+    expect(await resolveRunTarget(agentId, 9)).toEqual({ error: "version_not_found" });
+    const providerId = randomUUID();
+    await db.execute(
+      sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, ${`p-${randomUUID().slice(0, 6)}`}, 'openai-compatible', 'http://stub/v1', 'v1.A.B', '[{"id": "chat", "contextWindow": 64000}]'::jsonb)`,
+    );
+    const draft = (await createAgent({ name: "草稿", description: "", systemPrompt: "", providerId, model: "chat", fallbackProviderId: null, fallbackModel: null, policy: POLICY, toolIds: [], skillIds: [] })) as AgentView;
+    expect(await resolveRunTarget(draft.id)).toEqual({ error: "no_version" });
+    expect(await resolveRunTarget(randomUUID())).toBeUndefined();
   });
 });
 
