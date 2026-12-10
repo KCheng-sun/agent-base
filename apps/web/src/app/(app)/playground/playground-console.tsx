@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readRunEvents } from "@/lib/run-events";
 
 interface AgentOption {
   id: string;
@@ -62,41 +63,26 @@ export function PlaygroundConsole({ agents }: { agents: AgentOption[] }) {
       const { runId } = (await startRes.json()) as { runId: string };
       const eventsRes = await fetch(`/v1/runs/${runId}/events`, { headers: { accept: "text/event-stream" } });
       if (!eventsRes.ok || !eventsRes.body) throw new Error(`事件流失败（${eventsRes.status}）`);
-      const reader = eventsRes.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let idx: number;
-        while ((idx = buf.indexOf("\n\n")) !== -1) {
-          const chunk = buf.slice(0, idx);
-          buf = buf.slice(idx + 2);
-          const ev = /^event: (.*)$/m.exec(chunk)?.[1];
-          const raw = /^data: (.*)$/m.exec(chunk)?.[1];
-          if (!ev || !raw) continue;
-          const data = JSON.parse(raw) as Record<string, unknown>;
-          if (ev === "delta") {
-            const text = String(data["text"] ?? "");
-            setTurns((prev) => {
-              const next = [...prev];
-              const last = next[next.length - 1]!;
-              next[next.length - 1] = { ...last, text: last.text + text };
-              return next;
-            });
-          } else if (ev === "step") {
-            const step = { seq: Number(data["seq"]), type: String(data["type"]) };
-            setTurns((prev) => {
-              const next = [...prev];
-              const last = next[next.length - 1]!;
-              next[next.length - 1] = { ...last, steps: [...last.steps, step] };
-              return next;
-            });
-          }
-          // status 事件仅用于终态判断，界面随流结束自动完成
+      await readRunEvents(eventsRes, (ev, data) => {
+        if (ev === "delta") {
+          const text = String(data["text"] ?? "");
+          setTurns((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1]!;
+            next[next.length - 1] = { ...last, text: last.text + text };
+            return next;
+          });
+        } else if (ev === "step") {
+          const step = { seq: Number(data["seq"]), type: String(data["type"]) };
+          setTurns((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1]!;
+            next[next.length - 1] = { ...last, steps: [...last.steps, step] };
+            return next;
+          });
         }
-      }
+        // status 事件仅用于终态判断，界面随流结束自动完成
+      });
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       setTurns((prev) => {

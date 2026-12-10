@@ -82,7 +82,7 @@ function startWorker(): void {
       WORKER_EVENTS_PORT: String(WORKER_EVENTS_PORT),
       WORKER_INTERNAL_TOKEN,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "inherit", "inherit"],
     shell: process.platform === "win32",
   });
 }
