@@ -14,7 +14,7 @@
 
 ## 2. 外壳与门禁
 
-- [ ] 2.1 `pnpm shadcn add sidebar sheet separator skeleton tooltip`；验证：`components/ui/` 出现对应文件，`pnpm build` 通过
+- [x] 2.1 `pnpm shadcn add sidebar sheet separator skeleton tooltip`；验证：`components/ui/` 出现对应文件，`pnpm build` 通过
 - [ ] 2.2 先写 e2e `shell.spec.ts`：侧边栏分组（member 四项、admin 六项）、详情页「智能体」带 `aria-current="page"`、页头标题与主操作同行；验证：对当前代码运行 → 失败
 - [ ] 2.3 `(app)/layout.tsx` 改为 `SidebarProvider` + `Sidebar`（两组、admin 可见性、高亮、底部邮箱与退出），`PageHeader` 内含 `SidebarTrigger`，各页换用 `PageHeader`；README 中导航入口的描述同步；验证：2.2 的用例与 `auth.spec.ts` 通过
 - [ ] 2.4 `(app)/loading.tsx` 路由级骨架；验证：文件存在且 e2e 全过，DevTools 限速下手工看到一次骨架
