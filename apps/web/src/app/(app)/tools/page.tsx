@@ -2,14 +2,27 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
+import { SectionTitle } from "@/components/section-title";
+import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { paramLocationLabel, sourceKindLabel, toolKindLabel } from "@/lib/ui/labels";
 import { listSources, listTools } from "@/lib/server/tools";
-import { HttpToolForm } from "./http-tool-form";
-import { McpSourceForm } from "./mcp-source-form";
+import { HttpToolDialog } from "./http-tool-dialog";
+import { McpSourceDialog } from "./mcp-source-dialog";
 import { SensitiveToggle } from "./sensitive-toggle";
 
 export const metadata: Metadata = { title: "工具库 · Agent Base" };
 
 export const dynamic = "force-dynamic";
+
+function SectionHeader({ title, action }: { title: string; action: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <SectionTitle>{title}</SectionTitle>
+      {action}
+    </div>
+  );
+}
 
 export default async function ToolsPage() {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
@@ -26,82 +39,71 @@ export default async function ToolsPage() {
     <div className="grid gap-8">
       <PageHeader title="工具库" description="注册 MCP 源与 HTTP 工具；标记为敏感的工具调用需要审批" />
       <section className="grid gap-4">
-        <h2 className="text-lg font-medium">注册 MCP 源</h2>
-        <McpSourceForm />
-      </section>
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">注册 HTTP 工具</h2>
-        <HttpToolForm />
-      </section>
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">工具列表</h2>
+        <SectionHeader title="工具列表" action={<HttpToolDialog />} />
         {tools.length === 0 ? <p className="text-sm text-muted-foreground">还没有工具。注册 MCP 源或 HTTP 工具后会出现在这里。</p> : null}
-        <ul className="grid gap-3">
-          {tools.map((t) => (
-            <li key={t.id} className="grid gap-1 rounded-lg border p-4">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="text-lg font-semibold">{t.name}</h2>
-                <SensitiveToggle toolId={t.id} sensitive={t.sensitive} />
-              </div>
-              <dl className="grid grid-cols-[6rem_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">类型</dt>
-                <dd>
-                  <code>{t.kind}</code>
-                  {t.httpParamLocation ? <span className="text-muted-foreground">（参数放 {t.httpParamLocation}）</span> : null}
-                </dd>
-                <dt className="text-muted-foreground">描述</dt>
-                <dd>{t.description}</dd>
-                {t.sourceId ? (
-                  <>
-                    <dt className="text-muted-foreground">来自源工具</dt>
-                    <dd>
-                      <code>{t.sourceToolName}</code>
-                    </dd>
-                  </>
-                ) : null}
-                {t.httpUrl ? (
-                  <>
-                    <dt className="text-muted-foreground">URL</dt>
-                    <dd>
-                      <code>
-                        {t.httpMethod} {t.httpUrl}
-                      </code>
-                    </dd>
-                  </>
-                ) : null}
-              </dl>
-            </li>
-          ))}
-        </ul>
+        {tools.length > 0 ? (
+          <Card className="gap-0 overflow-hidden py-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>名称</TableHead>
+                  <TableHead>类型</TableHead>
+                  <TableHead>说明</TableHead>
+                  <TableHead>敏感</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tools.map((t) => (
+                  <TableRow key={t.id}>
+                    <TableCell className="font-medium">{t.name}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {toolKindLabel(t.kind)}
+                      {t.httpParamLocation ? <span className="text-muted-foreground"> · 参数放{paramLocationLabel(t.httpParamLocation)}</span> : null}
+                    </TableCell>
+                    <TableCell>
+                      {t.description}
+                      {t.httpUrl ? <span className="block font-mono text-xs text-muted-foreground">{t.httpMethod} {t.httpUrl}</span> : null}
+                      {t.sourceId ? <span className="block text-xs text-muted-foreground">来自源工具 {t.sourceToolName}</span> : null}
+                    </TableCell>
+                    <TableCell>
+                      <SensitiveToggle toolId={t.id} sensitive={t.sensitive} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        ) : null}
       </section>
       <section className="grid gap-4">
-        <h2 className="text-lg font-medium">MCP 源</h2>
+        <SectionHeader title="MCP 源" action={<McpSourceDialog />} />
         {sources.length === 0 ? <p className="text-sm text-muted-foreground">还没有 MCP 源。</p> : null}
-        <ul className="grid gap-3">
-          {sources.map((s) => (
-            <li key={s.id} className="grid gap-1 rounded-lg border p-4">
-              <h2 className="text-lg font-semibold">{s.name}</h2>
-              <dl className="grid grid-cols-[6rem_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">类型</dt>
-                <dd>
-                  <code>{s.kind}</code>
-                </dd>
-                <dt className="text-muted-foreground">地址</dt>
-                <dd>
-                  <code>{s.url}</code>
-                </dd>
-                {Object.keys(s.headers).length > 0 ? (
-                  <>
-                    <dt className="text-muted-foreground">鉴权头</dt>
-                    <dd>
-                      {Object.entries(s.headers).map(([k, v]) => `${k}: ${v}`).join("；")}
-                    </dd>
-                  </>
-                ) : null}
-              </dl>
-            </li>
-          ))}
-        </ul>
+        {sources.length > 0 ? (
+          <Card className="gap-0 overflow-hidden py-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>名称</TableHead>
+                  <TableHead>类型</TableHead>
+                  <TableHead>地址</TableHead>
+                  <TableHead>鉴权头</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sources.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell className="font-medium">{s.name}</TableCell>
+                    <TableCell className="whitespace-nowrap">{sourceKindLabel(s.kind)}</TableCell>
+                    <TableCell className="font-mono text-xs">{s.url}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {Object.keys(s.headers).length > 0 ? Object.entries(s.headers).map(([k, v]) => `${k}: ${v}`).join("；") : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        ) : null}
       </section>
     </div>
   );

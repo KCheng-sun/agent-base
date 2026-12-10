@@ -10,6 +10,7 @@ const PROVIDER_TYPE = { "openai-compatible": "OpenAI 兼容", anthropic: "Anthro
 const TRANSPORT = { http: "Streamable HTTP", sse: "HTTP + SSE" };
 const SOURCE_KIND = { "mcp-http": "MCP · Streamable HTTP", "mcp-sse": "MCP · SSE" };
 const TOOL_KIND = { http: "HTTP", mcp: "MCP" };
+const PARAM_LOCATION = { query: "查询参数", body: "请求体" };
 const RUN_MODE = { api: "API 调用", playground: "Playground", evaluation: "评测", chat: "聊天页" };
 const STEP_TYPE = { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" };
 const ROLE = { admin: "管理员", member: "成员" };
@@ -31,6 +32,7 @@ export const providerTypeLabel = (value: string) => label(PROVIDER_TYPE, value);
 export const transportLabel = (value: string) => label(TRANSPORT, value);
 export const sourceKindLabel = (value: string) => label(SOURCE_KIND, value);
 export const toolKindLabel = (value: string) => label(TOOL_KIND, value);
+export const paramLocationLabel = (value: string) => label(PARAM_LOCATION, value);
 export const runModeLabel = (value: string) => label(RUN_MODE, value);
 export const stepTypeLabel = (value: string) => label(STEP_TYPE, value);
 export const userRoleLabel = (value: string) => label(ROLE, value);

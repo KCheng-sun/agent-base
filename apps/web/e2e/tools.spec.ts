@@ -29,32 +29,79 @@ async function loginAs(page: Page, email: string, password: string) {
   await expect(page).toHaveURL(/\/agents/);
 }
 
-test("admin 注册示例 MCP 源：工具出现，标记 sensitive 后刷新仍为 sensitive", async ({ page }) => {
+const rowWith = (page: Page, text: string) => page.getByRole("row").filter({ hasText: text });
+
+test("admin 在弹窗里注册示例 MCP 源：工具与源出现在表格里（类型为中文），开关标记敏感后刷新仍生效", async ({ page }) => {
   await loginAs(page, "admin@example.com", "admin-password");
   await page.getByRole("link", { name: "工具库" }).click();
   await expect(page).toHaveURL(/\/tools/, { timeout: 60_000 });
 
-  await page.getByLabel("源名称").fill("示例源");
-  await page.getByLabel("传输").selectOption("http");
-  await page.getByLabel("地址").fill(mcpUrl);
-  await page.getByRole("button", { name: "注册源" }).click();
-  await expect(page.getByText("已注册")).toBeVisible();
+  await page.getByRole("button", { name: "注册 MCP 源" }).click();
+  const dialog = page.getByRole("dialog", { name: "注册 MCP 源" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("源名称").fill("示例源");
+  await expect(dialog.getByLabel("传输")).toHaveText("Streamable HTTP");
+  await dialog.getByLabel("地址").fill(mcpUrl);
+  await dialog.getByRole("button", { name: "注册" }).click();
+  // 注册时要连上 MCP 源做发现，耗时取决于对方
+  await expect(dialog).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByText("已注册「示例源」")).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "echo" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "notify" })).toBeVisible();
+  const tools = page.getByRole("table").first();
+  await expect(tools.getByRole("columnheader")).toHaveText(["名称", "类型", "说明", "敏感"]);
+  const echo = tools.getByRole("row").filter({ hasText: "echo" });
+  await expect(echo).toContainText("MCP");
+  await expect(echo).toContainText("来自源工具 echo");
+  const notify = rowWith(page, "notify");
+  await notify.getByRole("switch", { name: "敏感" }).click();
+  await expect(notify.getByRole("switch", { name: "敏感" })).toBeChecked();
+  await expect(page.getByText("已标记为敏感")).toBeVisible();
 
-  const row = page.locator("li", { hasText: "notify" });
-  const toggle = row.getByLabel("敏感");
-  // 列表刷新与水合有竞态：反复点击直到 PATCH 真正落库（以 API 为准）
-  await expect(async () => {
-    if (!(await toggle.isChecked())) await toggle.check();
-    const res = await page.request.get("/api/tools");
-    const body = (await res.json()) as { tools: Array<{ name: string; sensitive: boolean }> };
-    expect(body.tools.find((t) => t.name === "notify")?.sensitive).toBe(true);
-  }).toPass({ timeout: 15_000 });
-
+  await expect(rowWith(page, "示例源")).toContainText("MCP · Streamable HTTP");
   await page.reload();
-  await expect(page.locator("li", { hasText: "notify" }).getByLabel("敏感")).toBeChecked();
+  await expect(rowWith(page, "notify").getByRole("switch", { name: "敏感" })).toBeChecked({ timeout: 60_000 });
+});
+
+test("注册 HTTP 工具：弹窗内两栏表单，参数位置是下拉；Schema 不是 JSON 时行内报错且不关弹窗", async ({ page }) => {
+  await loginAs(page, "admin@example.com", "admin-password");
+  await page.goto("/tools");
+  await page.getByRole("button", { name: "注册 HTTP 工具" }).click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "注册 HTTP 工具" });
+  await dialog.getByLabel("名称").fill("get_order");
+  await dialog.getByLabel("描述").fill("查询订单");
+  await dialog.getByLabel("方法").fill("POST");
+  await dialog.getByLabel("URL").fill("https://api.example.com/orders");
+  await dialog.getByLabel("参数位置").click();
+  await page.getByRole("option", { name: "请求体" }).click();
+  await dialog.getByLabel("输入 Schema").fill('{"a":');
+  await dialog.getByRole("button", { name: "注册" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("输入 Schema 不是合法 JSON");
+
+  await dialog.getByLabel("输入 Schema").fill('{"type":"object"}');
+  await dialog.getByRole("button", { name: "注册" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("已注册「get_order」")).toBeVisible();
+  const row = rowWith(page, "get_order");
+  await expect(row).toContainText("HTTP");
+  await expect(row).toContainText("请求体");
+  await expect(row).toContainText("POST https://api.example.com/orders");
+});
+
+test("敏感开关：保存失败时回弹并提示", async ({ page }) => {
+  await loginAs(page, "admin@example.com", "admin-password");
+  const created = await page.request.post("/api/tools", {
+    data: { name: "stale_tool", description: "d", method: "GET", url: "https://api.example.com/x", paramLocation: "query", inputSchema: { type: "object" } },
+  });
+  expect(created.ok()).toBe(true);
+  await page.goto("/tools");
+  const toggle = rowWith(page, "stale_tool").getByRole("switch", { name: "敏感" });
+  await expect(toggle).toBeVisible({ timeout: 60_000 });
+  // 页面还不知道：先在背后删掉这个工具，再点开关，保存必然失败
+  const { tools } = (await (await page.request.get("/api/tools")).json()) as { tools: Array<{ id: string; name: string }> };
+  await page.request.delete(`/api/tools/${tools.find((t) => t.name === "stale_tool")!.id}`);
+  await toggle.click();
+  await expect(page.getByText("更新失败")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
 });
 
 test("member 访问工具页被拒", async ({ page, request }) => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { providerTypeSchema } from "@agent-base/core";
 import {
   providerTypeLabel,
+  paramLocationLabel,
   runModeLabel,
   runStatus,
   sourceKindLabel,
@@ -39,6 +40,7 @@ describe("枚举文案（ui-design-system：枚举值的展示文案）", () => 
       [transportLabel, { http: "Streamable HTTP", sse: "HTTP + SSE" }],
       [sourceKindLabel, { "mcp-http": "MCP · Streamable HTTP", "mcp-sse": "MCP · SSE" }],
       [toolKindLabel, { http: "HTTP", mcp: "MCP" }],
+      [paramLocationLabel, { query: "查询参数", body: "请求体" }],
       [stepTypeLabel, { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" }],
       [userRoleLabel, { admin: "管理员", member: "成员" }],
     ];
