@@ -23,26 +23,56 @@ async function loginAs(page: Page, email: string, password: string) {
   await expect(page).toHaveURL(/\/agents/);
 }
 
-test("admin 创建供应商：测试连接成功、保存后列表显示且密钥为掩码", async ({ page }) => {
+async function openCreateDialog(page: Page) {
   await loginAs(page, "admin@example.com", "admin-password");
   // 限定在主导航内：智能体页的空状态里也有一个指向「模型供应商」的链接
   await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "模型供应商" }).click();
   await expect(page).toHaveURL(/\/model-providers/);
+  // 空列表时全页只有一个「新建供应商」入口，在空状态里
+  const empty = page.locator("[data-slot=empty]");
+  await empty.getByRole("button", { name: "新建供应商" }).click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "新建供应商" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
 
-  await page.getByLabel("名称").fill("deepseek");
-  await page.getByLabel("类型").selectOption("openai-compatible");
-  await page.getByLabel("Base URL").fill(`${stub.url()}/v1`);
-  await page.getByLabel("API Key").fill("sk-live-1234567890abcd");
-  await page.getByLabel("模型 ID").fill("deepseek-chat");
-  await page.getByLabel("上下文窗口").fill("64000");
+test("admin 新建供应商：弹窗内表单，模型行可增删，测试连接有提示，保存后出现在表格里且密钥为掩码", async ({ page }) => {
+  const dialog = await openCreateDialog(page);
+  await dialog.getByLabel("名称").fill("deepseek");
+  await expect(dialog.getByLabel("类型")).toHaveText("OpenAI 兼容");
+  await dialog.getByLabel("Base URL").fill(`${stub.url()}/v1`);
+  await dialog.getByLabel("API Key").fill("sk-live-1234567890abcd");
+  await dialog.getByLabel("模型 ID").fill("deepseek-chat");
+  await dialog.getByLabel("上下文窗口").fill("64000");
+  await dialog.getByRole("button", { name: "添加模型" }).click();
+  await expect(dialog.getByLabel("模型 ID")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "移除模型" }).nth(1).click();
+  await expect(dialog.getByLabel("模型 ID")).toHaveCount(1);
 
-  await page.getByRole("button", { name: "测试连接" }).click();
+  await dialog.getByRole("button", { name: "测试连接" }).click();
   await expect(page.getByText("连接成功")).toBeVisible();
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("已保存「deepseek」")).toBeVisible();
 
-  await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByRole("heading", { name: "deepseek" })).toBeVisible();
-  await expect(page.getByText("****abcd")).toBeVisible();
+  const table = page.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["名称", "类型", "Base URL", "API Key", "模型"]);
+  const row = table.getByRole("row").filter({ hasText: "deepseek" });
+  await expect(row).toContainText("OpenAI 兼容");
+  await expect(row).toContainText("deepseek-chat（64000）");
+  await expect(row).toContainText("****abcd");
   await expect(page.getByText("sk-live")).toHaveCount(0);
+});
+
+test("测试连接失败：弹窗里行内报错，保留输入且不关弹窗", async ({ page }) => {
+  const dialog = await openCreateDialog(page);
+  await dialog.getByLabel("名称").fill("bad");
+  await dialog.getByLabel("Base URL").fill("http://127.0.0.1:1/v1");
+  await dialog.getByLabel("API Key").fill("sk-x");
+  await dialog.getByLabel("模型 ID").fill("m");
+  await dialog.getByRole("button", { name: "测试连接" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByLabel("名称")).toHaveValue("bad");
 });
 
 test("member 访问供应商页面被拒", async ({ page, request }) => {

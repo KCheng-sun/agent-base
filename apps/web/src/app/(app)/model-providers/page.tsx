@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { Plug } from "lucide-react";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
+import { Card } from "@/components/ui/card";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { providerTypeLabel } from "@/lib/ui/labels";
 import { listProviders } from "@/lib/server/model-providers";
-import { ProviderForm } from "./provider-form";
-import { cookies } from "next/headers";
+import { ProviderDialog } from "./provider-dialog";
 
 export const metadata: Metadata = { title: "模型供应商 · Agent Base" };
 
@@ -21,39 +26,48 @@ export default async function ModelProvidersPage() {
   }
   const providers = await listProviders();
   return (
-    <div className="grid gap-8">
-      <PageHeader title="模型供应商" description="模型供应商及其可用模型；保存前可测试连接" />
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">新建供应商</h2>
-        <ProviderForm />
-      </section>
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">已有供应商</h2>
-        {providers.length === 0 ? <p className="text-sm text-muted-foreground">还没有供应商。配置后才能创建智能体。</p> : null}
-        <ul className="grid gap-3">
-          {providers.map((p) => (
-            <li key={p.id} className="grid gap-1 rounded-lg border p-4">
-              <h2 className="text-lg font-semibold">{p.name}</h2>
-              <dl className="grid grid-cols-[6rem_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">类型</dt>
-                <dd>
-                  <code>{p.type}</code>
-                </dd>
-                <dt className="text-muted-foreground">Base URL</dt>
-                <dd>
-                  <code>{p.baseUrl}</code>
-                </dd>
-                <dt className="text-muted-foreground">API Key</dt>
-                <dd>
-                  <code>{p.apiKey}</code>
-                </dd>
-                <dt className="text-muted-foreground">模型</dt>
-                <dd>{p.models.map((m) => `${m.id}（${m.contextWindow}）`).join("、")}</dd>
-              </dl>
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div className="grid gap-6">
+      {/* 空列表时入口只在空状态里，避免同屏两个「新建供应商」 */}
+      <PageHeader title="模型供应商" description="模型供应商及其可用模型；保存前可测试连接" actions={providers.length > 0 ? <ProviderDialog /> : undefined} />
+      {providers.length === 0 ? (
+        <Empty className="min-h-64">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Plug />
+            </EmptyMedia>
+            <EmptyTitle>还没有供应商</EmptyTitle>
+            <EmptyDescription>添加模型供应商后才能创建智能体。</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <ProviderDialog />
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <Card className="gap-0 overflow-hidden py-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>名称</TableHead>
+                <TableHead>类型</TableHead>
+                <TableHead>Base URL</TableHead>
+                <TableHead>API Key</TableHead>
+                <TableHead>模型</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {providers.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell className="font-medium">{p.name}</TableCell>
+                  <TableCell className="whitespace-nowrap">{providerTypeLabel(p.type)}</TableCell>
+                  <TableCell className="font-mono text-xs">{p.baseUrl}</TableCell>
+                  <TableCell className="font-mono text-xs">{p.apiKey}</TableCell>
+                  <TableCell>{p.models.map((m) => `${m.id}（${m.contextWindow}）`).join("、")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
     </div>
   );
 }
