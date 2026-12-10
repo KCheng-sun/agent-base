@@ -176,3 +176,42 @@ test("入口与骨架：未发布没有「使用」；发布后进入整屏聊�
   const missing = await page.goto(`/agents/${randomUUID()}/chat`);
   expect(missing?.status()).toBe(404);
 });
+
+/** 已发布智能体的聊天页。 */
+async function openChat(page: Page, agentId: string): Promise<void> {
+  await loginAs(page);
+  expect((await page.request.post(`/api/agents/${agentId}/publish`)).status()).toBe(200);
+  await page.goto(`/agents/${agentId}/chat`);
+  await expect(page.getByLabel("输入消息")).toBeVisible();
+}
+
+test("对话与过程：发送 → 状态行与过程面板 → Markdown 回答；再问一轮继续追加", async ({ page }) => {
+  const agentId = await seedAgent("时间助手", false);
+  await openChat(page, agentId);
+
+  const input = page.getByLabel("输入消息");
+  await input.fill("慢慢告诉我现在几点？");
+  await input.press("Enter");
+
+  // 用户消息立即出现；运行中显示状态行且输入框禁用
+  await expect(page.getByText("慢慢告诉我现在几点？")).toBeVisible();
+  await expect(page.getByText("思考中…")).toBeVisible();
+  await expect(input).toBeDisabled();
+
+  // 过程：思考 → 调用工具 get_time → 思考，共 3 步；回答是渲染后的 Markdown
+  await expect(page.getByText(/过程 · 3 步/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("思考中…")).toHaveCount(0);
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue("");
+
+  // 展开面板看步骤
+  await page.getByText(/过程 · 3 步/).click();
+  await expect(page.getByText("调用工具 get_time", { exact: true })).toBeVisible();
+  await expect(page.getByText("思考", { exact: true })).toHaveCount(2);
+
+  // 第二轮：追加而不是替换
+  await input.fill("再问一次");
+  await input.press("Enter");
+  await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toHaveCount(2, { timeout: 30_000 });
+});

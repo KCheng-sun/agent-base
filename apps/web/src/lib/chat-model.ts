@@ -163,6 +163,8 @@ export interface AssistantState {
   text: string;
   steps: ChatStep[];
   pendingApproval: PendingApproval | null;
+  /** 用户对这次待审批的操作；拒绝后保留 pendingApproval 里的工具名用于展示 */
+  decision: "approved" | "rejected" | null;
   failureReason: string | null;
   /** 请求或网络层面的错误 */
   error: string | null;
@@ -184,8 +186,13 @@ export interface ChatRunDetail {
 const phaseOf = (status: string): AssistantState["phase"] =>
   status === "succeeded" ? "done" : status === "failed" || status === "waiting_approval" ? status : "running";
 
+export const isTerminalStatus = (status: string) => status === "succeeded" || status === "failed";
+
+/** step / status 事件意味着运行详情变了，需要重新拉取。 */
+export const triggersRefresh = (ev: RunEvent) => ev.event === "step" || ev.event === "status";
+
 export function newAssistant(runId: string): AssistantState {
-  return { runId, phase: "running", text: "", steps: [], pendingApproval: null, failureReason: null, error: null };
+  return { runId, phase: "running", text: "", steps: [], pendingApproval: null, decision: null, failureReason: null, error: null };
 }
 
 /** 同一会话的历史运行 → 「用户 / 助手」消息对，按创建时间正序。 */
@@ -201,6 +208,7 @@ export function runsToMessages(runs: ChatRun[]): ChatMessage[] {
         text: r.status === "succeeded" ? (r.finalOutput ?? "") : "",
         steps: [],
         pendingApproval: null,
+        decision: null,
         failureReason: r.failureReason,
         error: null,
       },
@@ -214,9 +222,11 @@ export function applyRunEvent(state: AssistantState, ev: RunEvent): { state: Ass
     if (state.phase === "done") return { state, refresh: false };
     return { state: { ...state, text: state.text + String(ev.data["text"] ?? "") }, refresh: false };
   }
-  if (ev.event === "step") return { state, refresh: true };
-  if (ev.event === "status") return { state: { ...state, phase: phaseOf(String(ev.data["status"] ?? "")) }, refresh: true };
-  return { state, refresh: false };
+  // step / status：步骤与终态以运行详情为准，由调用方重新拉取
+  return {
+    state: ev.event === "status" ? { ...state, phase: phaseOf(String(ev.data["status"] ?? "")) } : state,
+    refresh: triggersRefresh(ev),
+  };
 }
 
 /** 用运行详情更新消息：步骤、待审批、失败原因以详情为准。 */
@@ -226,8 +236,13 @@ export function applyRunDetail(state: AssistantState, detail: ChatRunDetail): As
     ...state,
     phase,
     steps: detail.steps,
-    pendingApproval: detail.run.pendingApproval ?? null,
+    pendingApproval: state.decision === "rejected" ? state.pendingApproval : (detail.run.pendingApproval ?? null),
     failureReason: detail.run.failureReason,
     text: phase === "done" ? (detail.run.finalOutput ?? state.text) : state.text,
   };
+}
+
+/** 用户点了批准 / 拒绝；批准后卡片收起，拒绝后保留工具名。 */
+export function decideApproval(state: AssistantState, decision: "approved" | "rejected"): AssistantState {
+  return { ...state, decision, pendingApproval: decision === "approved" ? null : state.pendingApproval };
 }

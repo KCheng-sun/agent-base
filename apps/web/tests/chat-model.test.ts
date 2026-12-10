@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   applyRunDetail,
   applyRunEvent,
+  decideApproval,
+  isTerminalStatus,
   newAssistant,
   processItems,
   processSummary,
   runningLabel,
   runsToMessages,
+  triggersRefresh,
   type ChatRun,
+  type AssistantState,
   type ChatStep,
 } from "../src/lib/chat-model";
 
@@ -214,5 +218,39 @@ describe("applyRunEvent / applyRunDetail", () => {
     const state = { ...newAssistant("r1"), text: "部分文本" };
     const next = applyRunDetail(state, { run: { ...run("r1", "running"), pendingApproval: null }, steps: [] });
     expect(next.text).toBe("部分文本");
+  });
+});
+
+describe("decideApproval：审批后的本地状态", () => {
+  const pending = { stepSeq: 1, toolCalls: [{ call: { id: "c1", name: "notify", args: { message: "x" } }, sensitive: true }] };
+  const waiting: AssistantState = { ...newAssistant("r1"), phase: "waiting_approval", pendingApproval: pending };
+
+  it("批准：记下决定，待审批清空（卡片变成一行「已批准」）", () => {
+    expect(decideApproval(waiting, "approved")).toMatchObject({ decision: "approved", pendingApproval: null });
+  });
+
+  it("拒绝：记下决定并保留工具名；之后的详情不再把它清掉", () => {
+    const rejected = decideApproval(waiting, "rejected");
+    expect(rejected).toMatchObject({ decision: "rejected", pendingApproval: pending });
+    const after = applyRunDetail(rejected, {
+      run: { ...run("r1", "failed", { failureReason: "approval_rejected" }), pendingApproval: null },
+      steps: [],
+    });
+    expect(after).toMatchObject({ phase: "failed", decision: "rejected", pendingApproval: pending });
+  });
+});
+
+describe("triggersRefresh / isTerminalStatus", () => {
+  it("step 与 status 事件要重新拉详情；delta 与未知事件不用", () => {
+    expect(triggersRefresh({ event: "step", data: {} })).toBe(true);
+    expect(triggersRefresh({ event: "status", data: {} })).toBe(true);
+    expect(triggersRefresh({ event: "delta", data: {} })).toBe(false);
+    expect(triggersRefresh({ event: "ping", data: {} })).toBe(false);
+  });
+
+  it("终态只有 succeeded 与 failed", () => {
+    expect(isTerminalStatus("succeeded")).toBe(true);
+    expect(isTerminalStatus("failed")).toBe(true);
+    expect(["queued", "running", "waiting_approval"].map(isTerminalStatus)).toEqual([false, false, false]);
   });
 });
