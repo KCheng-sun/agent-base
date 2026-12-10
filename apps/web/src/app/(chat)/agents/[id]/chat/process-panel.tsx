@@ -27,7 +27,7 @@ function Row({ item }: { item: ProcessItem }) {
           {item.note ? (
             <Badge variant={approvalTone === "rejected" ? "destructive" : approvalTone === "waiting" ? "outline" : "secondary"}>{item.note}</Badge>
           ) : null}
-          {item.error ? <CircleAlert className="size-3.5 shrink-0 text-red-600" aria-label="出错" /> : null}
+          {item.error ? <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-label="出错" /> : null}
         </summary>
         <div className="grid gap-1 pt-1 pl-6 text-xs">
           {item.kind === "model" ? (
@@ -45,7 +45,7 @@ function Row({ item }: { item: ProcessItem }) {
               {item.output === undefined ? null : <Body>{typeof item.output === "string" ? item.output : JSON.stringify(item.output, null, 2)}</Body>}
             </>
           )}
-          {item.error ? <p className="text-red-600">{item.error}</p> : null}
+          {item.error ? <p className="text-destructive">{item.error}</p> : null}
         </div>
       </details>
     </li>
@@ -64,8 +64,8 @@ export function ProcessPanel({ items, phase }: { items: ProcessItem[]; phase: As
         <span>
           过程 · {count} 步{running ? "" : ` · ${(totalMs / 1000).toFixed(1)}s`}
         </span>
-        {phase === "failed" ? <CircleAlert className="size-4 text-red-600" aria-label="失败" /> : null}
-        {phase === "done" ? <CircleCheck className="size-4 text-green-600" aria-label="成功" /> : null}
+        {phase === "failed" ? <CircleAlert className="size-4 text-destructive" aria-label="失败" /> : null}
+        {phase === "done" ? <CircleCheck className="size-4 text-success" aria-label="成功" /> : null}
       </summary>
       <ul className="grid gap-2 border-t p-3">
         {items.map((it) => (

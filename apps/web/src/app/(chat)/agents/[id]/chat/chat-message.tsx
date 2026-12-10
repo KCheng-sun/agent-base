@@ -32,9 +32,9 @@ export function ChatMessageView({ message, onDecide }: Props) {
         </div>
       ) : null}
       {m.phase === "failed" && m.failureReason !== "approval_rejected" ? (
-        <p className="text-sm text-red-600">运行失败：{m.failureReason ?? "未知原因"}</p>
+        <p className="text-sm text-destructive">运行失败：{m.failureReason ?? "未知原因"}</p>
       ) : null}
-      {m.error ? <p className="text-sm text-red-600">出错：{m.error}</p> : null}
+      {m.error ? <p className="text-sm text-destructive">出错：{m.error}</p> : null}
     </article>
   );
 }

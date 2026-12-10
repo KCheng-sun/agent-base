@@ -15,7 +15,7 @@ export function ApprovalCard({ message, onDecide }: { message: AssistantState; o
   }
   if (message.phase !== "waiting_approval" || !pendingApproval) return null;
   return (
-    <div role="region" aria-label="待批准操作" className="grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+    <div role="region" aria-label="待批准操作" className="grid gap-2 rounded-lg border-warning p-3 text-sm">
       <p className="font-medium">这个操作需要你的批准：</p>
       <ul className="grid gap-1">
         {pendingApproval.toolCalls.map(({ call }) => (
