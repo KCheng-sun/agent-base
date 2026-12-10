@@ -83,6 +83,7 @@ e2e 写法上踩过的坑：
 - 不要用「页面里没有 `select`」判断是否用了原生控件（原因见 §4）。
 - dev 模式按需编译，冷访问 2–6 秒；`e2e/global-setup.ts` 开跑前预热了所有页面与接口，页面首个断言仍给 `timeout: 60_000`，其余不要靠加长超时掩盖问题。
 - `playwright test a.spec.ts b.spec.ts -g "…"` 的 `-g` 作用于所有文件，不匹配的用例会被静默跳过；多文件时不要带 `-g`。
+- 样式改动后跑 `pnpm test:e2e:visual` 与基线比对（登录页与各后台页共 13 张，在 `e2e/visual/pages.spec.ts-snapshots/`）；是有意改的就用 `pnpm test:e2e:visual -- --update-snapshots` 更新并把新基线一起提交。基线依赖本机字体渲染，所以不进默认的 `test:e2e`。
 
 ## 8. 场景索引
 

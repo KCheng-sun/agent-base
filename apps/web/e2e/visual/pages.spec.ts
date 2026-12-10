@@ -1,0 +1,124 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { createDb } from "@agent-base/db";
+import { resetDb } from "../../tests/setup";
+import { loadDotEnv } from "../env";
+
+loadDotEnv();
+const db = createDb(process.env.TEST_DATABASE_URL!);
+// 基线要可重复：页面上出现的每个时间都写死成同一刻
+const T = new Date("2026-01-15T08:30:00Z");
+const STUB = { name: "stub-llm", type: "openai-compatible", baseUrl: "http://127.0.0.1:9099/v1", apiKey: "sk-x", models: [{ id: "chat", contextWindow: 64000 }] };
+
+const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+
+async function login(page: Page) {
+  await page.goto("/login");
+  await page.getByLabel("邮箱").fill("admin@example.com");
+  await page.getByLabel("密码").fill("admin-password");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).toHaveURL(/\/agents/, { timeout: 60_000 });
+}
+
+/** 等到真实内容出现（而不是骨架屏）且网络空闲再返回。 */
+async function open(page: Page, path: string, ready: string) {
+  await page.goto(path);
+  await expect(page.getByText(ready).first()).toBeVisible({ timeout: 60_000 });
+  await page.waitForLoadState("networkidle");
+}
+
+async function postJson(request: APIRequestContext, path: string, data: unknown) {
+  return (await request.post(path, { data }).then((r) => r.json())) as Record<string, unknown>;
+}
+
+/** 造一套有代表性的数据：供应商、一个已发布 + 一个草稿智能体、Skill、HTTP 工具、MCP 源、三条不同状态的运行。 */
+async function seed(request: APIRequestContext) {
+  const { provider } = (await postJson(request, "/api/model-providers", STUB)) as { provider: { id: string } };
+  const { agent } = (await postJson(request, "/api/agents", {
+    name: "退款客服", description: "处理 7 天内的退款申请", systemPrompt: "你是退款客服。", providerId: provider.id, model: "chat",
+  })) as { agent: { id: string } };
+  await request.post(`/api/agents/${agent.id}/publish`);
+  await request.post("/api/agents", {
+    data: { name: "周报助手", description: "根据本周运行记录生成周报草稿", systemPrompt: "你是周报助手。", providerId: provider.id, model: "chat" },
+  });
+  await request.post("/api/skills", { data: { name: "refund_policy", body: "# 退款政策\n\n7 天内可退。" } });
+  await request.post("/api/tools", {
+    data: { name: "查订单", method: "GET", url: "http://127.0.0.1:9099/orders", inputSchema: { type: "object" }, paramLocation: "query" },
+  });
+  await request.post("/api/tool-sources", { data: { name: "example-mcp", transport: "http", url: "http://127.0.0.1:8090/mcp" } });
+  await db.execute(sql`update agent_versions set created_at = ${T}`);
+  const [okId, failedId, runningId] = [randomUUID(), randomUUID(), randomUUID()];
+  await db.execute(
+    sql`insert into runs (id, agent_id, mode, status, policy, input, final_output, token_usage, execution_ms, created_at, finished_at)
+        values (${okId}::uuid, ${agent.id}::uuid, 'api', 'succeeded', '{}'::jsonb, '帮我退款', '退款已完成。', '{"totalTokens": 45}'::jsonb, 150, ${T}, ${T}),
+               (${runningId}::uuid, ${agent.id}::uuid, 'api', 'running', '{}'::jsonb, '查一下订单', null, '{}'::jsonb, 0, ${T}, null)`,
+  );
+  await db.execute(
+    sql`insert into runs (id, agent_id, mode, status, policy, input, failure_reason, token_usage, execution_ms, created_at, finished_at)
+        values (${failedId}::uuid, ${agent.id}::uuid, 'playground', 'failed', '{}'::jsonb, '帮我退款', 'timeout', '{"totalTokens": 5}'::jsonb, 30000, ${T}, ${T})`,
+  );
+  await db.execute(
+    sql`insert into run_steps (run_id, seq, type, started_at, duration_ms, tokens, model, input)
+        values (${failedId}::uuid, 1, 'model_call', ${T}, 100, '{"promptTokens": 3, "completionTokens": 2, "totalTokens": 5}'::jsonb, 'chat', '{"messages": 1}'::jsonb),
+               (${failedId}::uuid, 2, 'tool_call', ${T}, 30000, null, null, '{"name": "查订单", "args": {"orderId": "A-1024"}}'::jsonb)`,
+  );
+  return { agentId: agent.id as string, failedRunId: failedId };
+}
+
+test.describe("空状态", () => {
+  test.beforeEach(async ({ page, request }) => {
+    await resetDb();
+    await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+    await login(page);
+  });
+
+  test("模型供应商为空", async ({ page }) => {
+    await open(page, "/model-providers", "还没有供应商");
+    await shot(page, "model-providers-empty");
+  });
+
+  test("Skill 库为空", async ({ page }) => {
+    await open(page, "/skills", "还没有 Skill");
+    await shot(page, "skills-empty");
+  });
+
+  test("智能体为空（已有供应商）", async ({ page, request }) => {
+    await postJson(request, "/api/model-providers", STUB);
+    await open(page, "/agents", "还没有智能体");
+    await shot(page, "agents-empty");
+  });
+});
+
+test.describe("登录页与各后台页", () => {
+  test.beforeEach(async ({ page, request }) => {
+    await resetDb();
+    await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+  });
+
+  test("登录页", async ({ page }) => {
+    await open(page, "/login", "登录");
+    await shot(page, "login");
+  });
+
+  test("智能体列表、详情、对话页、运行记录与详情、Playground、Skill、供应商、工具库", async ({ page, request }) => {
+    const { agentId, failedRunId } = await seed(request);
+    await login(page);
+    for (const [path, ready, name] of [
+      ["/agents", "退款客服", "agents"],
+      [`/agents/${agentId}`, "基本信息", "agent-detail"],
+      [`/agents/${agentId}/chat`, "退款客服", "chat"],
+      ["/runs", "退款客服", "runs"],
+      [`/runs/${failedRunId}`, "运行失败", "run-detail"],
+      ["/playground", "Playground", "playground"],
+      ["/skills", "refund_policy", "skills"],
+      ["/model-providers", "stub-llm", "model-providers"],
+      ["/tools", "查订单", "tools"],
+    ] as const) {
+      await test.step(name, async () => {
+        await open(page, path, ready);
+        await shot(page, name);
+      });
+    }
+  });
+});

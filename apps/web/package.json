@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test",
-    "test:e2e:compose": "playwright test -c playwright.compose.config.ts"
+    "test:e2e:compose": "playwright test -c playwright.compose.config.ts",
+    "test:e2e:visual": "playwright test -c playwright.visual.config.ts"
   },
   "dependencies": {
     "@agent-base/core": "workspace:*",

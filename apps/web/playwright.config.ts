@@ -28,7 +28,8 @@ process.env.E2E_PORT = String(PORT);
 export default defineConfig({
   testDir: "./e2e",
   // compose 用例跑在真实 compose 栈上且会清空栈内数据，只能经 test:e2e:compose 单独跑
-  testIgnore: "**/compose/**",
+  // compose 与截图基线各有独立配置，分别经 test:e2e:compose / test:e2e:visual 单独跑
+  testIgnore: ["**/compose/**", "**/visual/**"],
   timeout: 90_000,
   fullyParallel: false,
   workers: 1,
