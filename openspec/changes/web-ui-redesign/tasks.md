@@ -2,7 +2,7 @@
 
 ## 0. 准备
 
-- [ ] 0.1 把 shadcn 官方 skill 装到 `~/.agents/skills/shadcn`（经 raw 下载 `skills/shadcn/` 下的全部文件），`/reload` 后确认技能出现在清单里；验证：能读到其 `rules/composition.md` 的 overlay 选择表
+- [x] 0.1 把 shadcn 官方 skill 装到 `~/.agents/skills/shadcn`（经 raw 下载 `skills/shadcn/` 下的全部文件），`/reload` 后确认技能出现在清单里；验证：能读到其 `rules/composition.md` 的 overlay 选择表
 - [ ] 0.2 新建 `apps/web/docs/ui-patterns.md`（交互模式表）与仓库根 `AGENTS.md`（指向该文档），并在平台总设计 5.11「页面布局与交互细节」后补一句指向；验证：文档覆盖 `ui-interaction-patterns` 规格的全部场景，文档里的路径都存在
 
 ## 1. 令牌与基础件

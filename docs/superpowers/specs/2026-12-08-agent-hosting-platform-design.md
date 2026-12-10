@@ -180,6 +180,6 @@ loop:
 - Postgres 队列实现（`SKIP LOCKED` 轮询或 `LISTEN / NOTIFY`）。
 - ~~Langfuse 的具体部署方式~~ → 已定：Arize Phoenix 单容器，复用平台 Postgres（独立库）。
 - 密钥加密：AES-GCM + 环境变量主密钥即可，不要求 KMS。
-- SSE 事件格式、页面布局与交互细节。
+- SSE 事件格式、页面布局与交互细节（页面布局与交互的现行规则见 `apps/web/docs/ui-patterns.md`）。
 - 内置示例 MCP server 的具体工具。
 - 测试策略：运行循环与运行策略必须有单元测试；judge 用 mock 模型。
