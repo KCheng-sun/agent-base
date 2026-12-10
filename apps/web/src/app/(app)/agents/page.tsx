@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
@@ -38,6 +39,14 @@ export default async function AgentsPage() {
               </a>
               <p className="text-sm text-muted-foreground">
                 模型 {a.model} · {a.productionVersionId ? "已发布" : "草稿"}
+                {a.productionVersionId ? (
+                  <>
+                    {" · "}
+                    <Link href={`/agents/${a.id}/chat`} className="underline">
+                      使用
+                    </Link>
+                  </>
+                ) : null}
               </p>
             </li>
           ))}

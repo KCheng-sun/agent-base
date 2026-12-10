@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer, type Server } from "node:http";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { createDb } from "@agent-base/db";
+import { resetDb } from "../tests/setup";
+import { createCipher } from "@agent-base/core";
+import { loadDotEnv } from "./env";
+
+loadDotEnv();
+const db = createDb(process.env.TEST_DATABASE_URL!);
+const cipher = createCipher(process.env.MASTER_KEY!);
+
+const FINAL_TEXT = "现在是 **12:00**，通知已发出。";
+const NOTIFY_ARGS = { message: "退款已处理" };
+
+// --- e2e 内桩服务：openai-compatible 模型 + 工具端点（get_time 普通，notify 敏感） ---
+// 模型脚本：没调过 get_time → 调 get_time；挂了 notify 且没调过 → 调 notify；否则给最终回答。
+// 用户消息里带「慢」字时，模型每次响应延迟 3 秒（用来制造"运行中刷新页面"的场景）。
+let stubServer: Server;
+let stubPort = 0;
+
+function startStub(): Promise<void> {
+  const json = (res: import("node:http").ServerResponse, body: unknown) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  stubServer = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (req.method === "GET" && req.url === "/get_time") return json(res, { time: "12:00" });
+      if (req.method === "POST" && req.url === "/notify") return json(res, { ok: true, echo: body });
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        const parsed = JSON.parse(body) as {
+          messages: Array<{ role: string; content: unknown; tool_call_id?: string }>;
+          tools?: Array<{ function: { name: string } }>;
+        };
+        const called = (id: string) => parsed.messages.some((m) => m.role === "tool" && m.tool_call_id === id);
+        const hasNotify = parsed.tools?.some((t) => t.function.name === "notify") ?? false;
+        const toolCall = (id: string, name: string, args: unknown) => ({
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }],
+        });
+        const message = !called("call_get_time")
+          ? toolCall("call_get_time", "get_time", {})
+          : hasNotify && !called("call_notify")
+            ? toolCall("call_notify", "notify", NOTIFY_ARGS)
+            : { role: "assistant", content: FINAL_TEXT };
+        const finishReason = message.content === null ? "tool_calls" : "stop";
+        const reply = () =>
+          json(res, {
+            id: randomUUID(),
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: "chat",
+            choices: [{ index: 0, message, finish_reason: finishReason }],
+            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          });
+        const lastUser = [...parsed.messages].reverse().find((m) => m.role === "user");
+        if (typeof lastUser?.content === "string" && lastUser.content.includes("慢")) setTimeout(reply, 3000);
+        else reply();
+        return;
+      }
+      res.writeHead(404).end();
+    });
+  });
+  return new Promise((resolve) => stubServer.listen(0, "127.0.0.1", resolve));
+}
+
+// --- 真实 worker 进程（消费运行队列 + 内部事件流 9101） ---
+let worker: ChildProcess;
+
+function startWorker(): void {
+  worker = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
+    cwd: path.resolve(import.meta.dirname, "../../../apps/worker"),
+    env: {
+      ...process.env,
+      DATABASE_URL: process.env.TEST_DATABASE_URL!,
+      MASTER_KEY: process.env.MASTER_KEY!,
+      WORKER_POLL_INTERVAL_MS: "200",
+      WORKER_HEARTBEAT_INTERVAL_MS: "1000",
+      WORKER_RECLAIM_THRESHOLD_MS: "30000",
+      WORKER_CONCURRENCY: "1",
+      WORKER_EVENTS_PORT: "9101",
+      WORKER_INTERNAL_TOKEN: "e2e-internal-token",
+    },
+    stdio: ["ignore", "inherit", "inherit"],
+    shell: process.platform === "win32",
+  });
+}
+
+test.beforeAll(startStub);
+test.afterAll(async () => {
+  await new Promise<void>((resolve) => stubServer.close(() => resolve()));
+});
+
+test.beforeEach(async ({ request }) => {
+  await resetDb();
+  await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+  stubPort = (stubServer.address() as { port: number }).port;
+  worker?.kill();
+  startWorker();
+});
+
+test.afterEach(() => {
+  worker?.kill();
+});
+
+/** 落一个智能体草稿：挂 get_time；withNotify 时再挂敏感工具 notify。返回智能体 id。 */
+async function seedAgent(name: string, withNotify: boolean): Promise<string> {
+  const providerId = randomUUID();
+  const timeToolId = randomUUID();
+  const notifyToolId = randomUUID();
+  const agentId = randomUUID();
+  await db.execute(
+    sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, ${`p-${randomUUID().slice(0, 8)}`}, 'openai-compatible', ${`http://127.0.0.1:${stubPort}/v1`}, ${cipher.encrypt("sk-test")}, '[{"id": "chat", "contextWindow": 64000}]'::jsonb)`,
+  );
+  await db.execute(
+    sql`insert into tools (id, name, description, kind, sensitive, input_schema, http_method, http_url, http_param_location)
+        values (${timeToolId}::uuid, 'get_time', '查询当前时间', 'http', false, '{"type": "object", "properties": {}}'::jsonb, 'GET', ${`http://127.0.0.1:${stubPort}/get_time`}, 'query')`,
+  );
+  await db.execute(
+    sql`insert into tools (id, name, description, kind, sensitive, input_schema, http_method, http_url, http_param_location)
+        values (${notifyToolId}::uuid, 'notify', '发送通知（敏感）', 'http', true, ${JSON.stringify({ type: "object", properties: { message: { type: "string" } }, required: ["message"] })}::jsonb, 'POST', ${`http://127.0.0.1:${stubPort}/notify`}, 'body')`,
+  );
+  await db.execute(
+    sql`insert into agents (id, name, provider_id, model, system_prompt, policy) values (${agentId}::uuid, ${name}, ${providerId}::uuid, 'chat', '你是助手。', ${JSON.stringify({ maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null })}::jsonb)`,
+  );
+  await db.execute(sql`insert into agent_tools (agent_id, tool_id) values (${agentId}::uuid, ${timeToolId}::uuid)`);
+  if (withNotify) await db.execute(sql`insert into agent_tools (agent_id, tool_id) values (${agentId}::uuid, ${notifyToolId}::uuid)`);
+  return agentId;
+}
+
+async function loginAs(page: Page) {
+  await page.goto("/login");
+  await page.getByLabel("邮箱").fill("admin@example.com");
+  await page.getByLabel("密码").fill("admin-password");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).toHaveURL(/\/agents/, { timeout: 60_000 });
+}
+
+test("入口与骨架：未发布没有「使用」；发布后进入整屏聊天页", async ({ page }) => {
+  const agentId = await seedAgent("时间助手", false);
+  await loginAs(page);
+
+  await page.goto(`/agents/${agentId}`);
+  await expect(page.getByRole("heading", { name: "时间助手" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "使用" })).toHaveCount(0);
+
+  // 未发布直接访问 → 带回详情页
+  await page.goto(`/agents/${agentId}/chat`);
+  await expect(page).toHaveURL(new RegExp(`/agents/${agentId}$`));
+
+  // 发布 → 详情页与列表卡片都出现「使用」
+  await page.getByRole("button", { name: "发布" }).click();
+  const useLink = page.getByRole("link", { name: "使用" });
+  await expect(useLink).toBeVisible();
+  await page.goto("/agents");
+  await expect(page.getByRole("link", { name: "使用" })).toHaveCount(1);
+
+  // 聊天页：整屏布局（没有后台顶栏）、头部带返回 / 生产版本 / 新对话
+  await page.goto(`/agents/${agentId}`);
+  await useLink.click();
+  await expect(page).toHaveURL(new RegExp(`/agents/${agentId}/chat`));
+  await expect(page.getByRole("link", { name: "时间助手" })).toBeVisible();
+  await expect(page.getByText("生产版本 v1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "新对话" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "运行记录" })).toHaveCount(0);
+  await expect(page.getByLabel("输入消息")).toBeVisible();
+
+  // 不存在 → 404
+  const missing = await page.goto(`/agents/${randomUUID()}/chat`);
+  expect(missing?.status()).toBe(404);
+});

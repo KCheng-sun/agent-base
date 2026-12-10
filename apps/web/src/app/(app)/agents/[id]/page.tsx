@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getAgent, listVersions } from "@/lib/server/agents";
@@ -6,6 +7,7 @@ import { listProviders } from "@/lib/server/model-providers";
 import { listTools } from "@/lib/server/tools";
 import { listSkills } from "@/lib/server/skills";
 import { AgentEditForm } from "./agent-edit-form";
+import { Button } from "@/components/ui/button";
 import { ApiKeyButton, PublishButton, RollbackButton } from "./agent-version-actions";
 
 export const metadata: Metadata = { title: "智能体 · Agent Base" };
@@ -58,7 +60,14 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
       </section>
       <section className="grid gap-4">
         <h2 className="text-lg font-medium">版本</h2>
-        <PublishButton agentId={agent.id} />
+        <div className="flex items-center gap-2">
+          <PublishButton agentId={agent.id} />
+          {agent.productionVersionId ? (
+            <Button asChild variant="outline">
+              <Link href={`/agents/${agent.id}/chat`}>使用</Link>
+            </Button>
+          ) : null}
+        </div>
         {versions.length === 0 ? <p className="text-sm text-muted-foreground">从未发布。</p> : null}
         <ol className="grid gap-3">
           {versions.map((v) => (
