@@ -132,7 +132,8 @@ services:
       dockerfile: apps/example-mcp/Dockerfile
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/mcp"]
+      # /mcp 只收 POST（GET 返回 405），所以用 initialize 请求探活
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--header", "Content-Type: application/json", "--header", "Accept: application/json, text/event-stream", "--post-data", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"health\",\"version\":\"0\"}}}", "http://localhost:8080/mcp"]
       interval: 5s
       timeout: 3s
       retries: 60
