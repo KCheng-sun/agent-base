@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -18,7 +18,7 @@ const NOTIFY_ARGS = { message: "退款已处理" };
 
 // --- e2e 内桩服务：openai-compatible 模型 + 工具端点（get_time 普通，notify 敏感） ---
 // 模型脚本：没调过 get_time → 调 get_time；挂了 notify 且没调过 → 调 notify；否则给最终回答。
-// 用户消息里带「慢」字时，模型每次响应延迟 3 秒（用来制造"运行中刷新页面"的场景）。
+// 用户消息里带「慢」字时，模型每次响应延迟 5 秒（用来制造"运行中刷新页面"的场景）。
 let stubServer: Server;
 let stubPort = 0;
 
@@ -61,7 +61,7 @@ function startStub(): Promise<void> {
             usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
           });
         const lastUser = [...parsed.messages].reverse().find((m) => m.role === "user");
-        if (typeof lastUser?.content === "string" && lastUser.content.includes("慢")) setTimeout(reply, 3000);
+        if (typeof lastUser?.content === "string" && lastUser.content.includes("慢")) setTimeout(reply, 5000);
         else reply();
         return;
       }
@@ -98,17 +98,22 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => stubServer.close(() => resolve()));
 });
 
+/** Windows 下 spawn 带 shell，kill() 只结束外层 shell，node 进程会漏下并继续轮询测试库：按进程树结束。 */
+function killWorker(): void {
+  if (!worker) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(worker.pid), "/T", "/F"], { stdio: "ignore" });
+  else worker.kill();
+}
+
 test.beforeEach(async ({ request }) => {
   await resetDb();
   await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
   stubPort = (stubServer.address() as { port: number }).port;
-  worker?.kill();
+  killWorker();
   startWorker();
 });
 
-test.afterEach(() => {
-  worker?.kill();
-});
+test.afterEach(killWorker);
 
 /** 落一个智能体草稿：挂 get_time；withNotify 时再挂敏感工具 notify。返回智能体 id。 */
 async function seedAgent(name: string, withNotify: boolean): Promise<string> {
@@ -249,4 +254,34 @@ test("审批：敏感工具 → 卡片 → 批准后继续并给出回答；拒�
   await expect(page.getByText(/已拒绝执行 notify/)).toBeVisible();
   await expect(page.getByText(/运行失败/)).toHaveCount(0);
   await expect(input).toBeEnabled();
+});
+
+test("会话恢复：会话 id 在网址；运行中刷新能接上；刷新后对话仍在；新对话清空", async ({ page }) => {
+  const agentId = await seedAgent("时间助手", false);
+  await openChat(page, agentId);
+  const input = page.getByLabel("输入消息");
+
+  await input.fill("慢一点，现在几点？");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/session=[0-9a-f-]{36}/);
+
+  // 运行中刷新（等第一步到达，说明运行已创建）：还原出用户消息，重新接上流（状态行出现），回答随后到达
+  await expect(page.getByText("调用工具 get_time…")).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByText("慢一点，现在几点？")).toBeVisible();
+  await expect(page.getByText(/思考中…|调用工具 get_time…/)).toBeVisible();
+  await expect(input).toBeDisabled();
+  await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
+  await expect(input).toBeEnabled();
+
+  // 完成后刷新：对话与过程都在
+  await page.reload();
+  await expect(page.getByText("慢一点，现在几点？")).toBeVisible();
+  await expect(page.getByText(/过程 · 3 步/)).toBeVisible();
+  await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible();
+
+  // 新对话：清空并去掉 ?session
+  await page.getByRole("button", { name: "新对话" }).click();
+  await expect(page).not.toHaveURL(/session=/);
+  await expect(page.getByText(/开始和「时间助手」对话/)).toBeVisible();
 });
