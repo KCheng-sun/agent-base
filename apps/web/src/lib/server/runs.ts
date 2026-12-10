@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { agents, run_steps, runs } from "@agent-base/db/schema";
 import { resolveRunTarget } from "./invocation";
@@ -36,9 +36,9 @@ export interface RunFilter {
   to?: Date;
 }
 
-const conditions = (filter: RunFilter, opts: { forceApi?: boolean } = {}): SQL | undefined => {
+const conditions = (filter: RunFilter, opts: { productionOnly?: boolean } = {}): SQL | undefined => {
   const list: Array<SQL> = [];
-  if (opts.forceApi) list.push(eq(runs.mode, "api"));
+  if (opts.productionOnly) list.push(inArray(runs.mode, ["api", "chat"]));
   else if (filter.mode) list.push(eq(runs.mode, filter.mode));
   if (filter.agentId) list.push(eq(runs.agent_id, filter.agentId));
   if (filter.sessionId) list.push(eq(runs.session_id, filter.sessionId));
@@ -48,9 +48,9 @@ const conditions = (filter: RunFilter, opts: { forceApi?: boolean } = {}): SQL |
   return list.length > 0 ? and(...list) : undefined;
 };
 
-/** 指标聚合（postgres percentile_cont 专有语法）：只统计 mode=api；时间/智能体过滤生效，status 与 mode 筛选不影响口径。 */
+/** 指标聚合（postgres percentile_cont 专有语法）：只统计正式使用（mode 为 api 或 chat）；时间/智能体过滤生效，status 与 mode 筛选不影响口径。 */
 async function computeMetrics(filter: RunFilter): Promise<RunMetrics> {
-  const where = conditions(filter, { forceApi: true });
+  const where = conditions(filter, { productionOnly: true });
   const query = sql`
     select
       count(*) filter (where runs.status = 'succeeded') as succeeded,

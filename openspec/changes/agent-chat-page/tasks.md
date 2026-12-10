@@ -8,7 +8,7 @@
 
 ## 2. 服务端：指标口径
 
-- [ ] 2.1 指标统计 `mode in (api, chat)`；验证：先在 `tests/runs.test.ts` 写失败用例（10 次 api 成功 + 2 次 chat 其中 1 次失败 → 成功率 11/12，playground 不计入），再改查询使其实现在；运行记录页 mode 筛选加 `chat`、指标标题改为「只统计 api / chat」
+- [x] 2.1 指标统计 `mode in (api, chat)`；验证：先在 `tests/runs.test.ts` 写失败用例（10 次 api 成功 + 2 次 chat 其中 1 次失败 → 成功率 11/12，playground 不计入），再改查询使其实现在；运行记录页 mode 筛选加 `chat`、指标标题改为「只统计 api / chat」
 
 ## 3. 前端基础：纯函数
 

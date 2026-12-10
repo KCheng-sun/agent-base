@@ -63,7 +63,7 @@ beforeEach(async () => {
 });
 
 describe("运行列表", () => {
-  it("指标只统计 mode=api：10 次 api 成功 + 5 次 playground 失败 → 成功率 100%", async () => {
+  it("指标排除 playground：10 次 api 成功 + 5 次 playground 失败 → 成功率 100%", async () => {
     const agentId = await seedAgent("客服");
     for (let i = 0; i < 10; i++) {
       await seedRun({ agentId, mode: "api", status: "succeeded", tokens: 100, steps: 3, executionMs: 1000 });
@@ -81,6 +81,18 @@ describe("运行列表", () => {
     const failed = runs.find((r) => r.status === "failed")!;
     expect(failed.failureReason).toBe("timeout");
     expect(runs.find((r) => r.status === "succeeded")!.agentName).toBe("客服");
+  });
+
+  it("指标包含 mode=chat：10 次 api 成功 + 2 次 chat（1 次失败）→ 成功率 11/12", async () => {
+    const agentId = await seedAgent("客服");
+    for (let i = 0; i < 10; i++) {
+      await seedRun({ agentId, mode: "api", status: "succeeded" });
+    }
+    await seedRun({ agentId, mode: "chat", status: "succeeded" });
+    await seedRun({ agentId, mode: "chat", status: "failed", failureReason: "model_error" });
+
+    const { metrics } = await listRuns({});
+    expect(metrics.successRate).toBe(11 / 12);
   });
 
   it("筛选：status / mode / agentId / 时间范围", async () => {

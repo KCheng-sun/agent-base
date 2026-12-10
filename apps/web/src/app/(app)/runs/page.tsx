@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "运行记录 · Agent Base" };
 export const dynamic = "force-dynamic";
 
 const STATUS_OPTIONS = ["", "queued", "running", "waiting_approval", "succeeded", "failed"];
-const MODE_OPTIONS = ["", "api", "playground"];
+const MODE_OPTIONS = ["", "api", "chat", "playground"];
 
 function pct(rate: number | null): string {
   return rate === null ? "—" : `${Math.round(rate * 100)}%`;
@@ -95,7 +95,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
       </form>
 
       <section className="grid gap-2">
-        <h2 className="text-lg font-medium">指标（只统计 mode=api）</h2>
+        <h2 className="text-lg font-medium">指标（只统计正式使用：mode 为 api 或 chat）</h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             ["成功率", pct(metrics.successRate)],
