@@ -30,22 +30,22 @@
 ## 4. 交互模式逐页落地
 
 - [x] 4.1 `pnpm shadcn add dialog alert-dialog select checkbox switch table alert empty sonner`，`Toaster` 挂根布局；验证：`pnpm build` 通过
-- [ ] 4.2 新建智能体：原生 `<dialog>` → `Dialog`，创建成功 `toast.success`；验证：e2e 先加断言（弹窗关闭后出现成功提示、列表出现新卡片、Esc 关闭后焦点回到按钮）→ 失败 → 实现后通过
-- [ ] 4.3 删除智能体：`confirm()` → `AlertDialog` + 成功提示；验证：e2e（取消不删、确认后从列表消失并出现提示）通过
-- [ ] 4.4 工具库：两个注册表单改弹窗（`Select`、两栏栅格），「敏感」改 `Switch` 就地切换（成功 / 失败提示、失败回弹），工具与 MCP 源列表改 `Table` + 中文枚举；验证：`tools.spec.ts` 改写后通过
-- [ ] 4.5 模型供应商：新建改弹窗（类型 `Select`、模型行移除按钮、测试连接结果提示），列表改 `Table`；验证：`model-providers.spec.ts` 改写后通过
-- [ ] 4.6 Skill 库：新建改弹窗，列表改 `Table`，空状态 `Empty` + 入口；验证：`skills.spec.ts` 改写后通过，含空状态入口用例
-- [ ] 4.7 运行记录与运行详情：mode / 状态筛选 `Select` + 中文标签，审批失败 `alert()` → `toast.error`，失败原因用 `Alert`；验证：`run-approvals.spec.ts`、`runs.spec.ts` 通过
-- [ ] 4.8 Playground：两个选择器改 `Select`；验证：`playground.spec.ts` 改写后通过，`a11y.spec.ts` 对其仍为零违规
-- [ ] 4.9 智能体详情：表单两栏栅格、分区标题 `SectionTitle`、版本列表 `Table`；验证：`agents.spec.ts`、`readme-walkthrough.spec.ts` 通过
-- [ ] 4.10 `docs/ui-patterns.md` 补齐实现中遇到的场景；验证：4.4–4.9 每页抽查一处，能在文档里找到对应条目
+- [x] 4.2 新建智能体：原生 `<dialog>` → `Dialog`，创建成功 `toast.success`；验证：e2e 先加断言（弹窗关闭后出现成功提示、列表出现新卡片、Esc 关闭后焦点回到按钮）→ 失败 → 实现后通过
+- [x] 4.3 删除智能体：`confirm()` → `AlertDialog` + 成功提示；验证：e2e（取消不删、确认后从列表消失并出现提示）通过
+- [x] 4.4 工具库：两个注册表单改弹窗（`Select`、两栏栅格），「敏感」改 `Switch` 就地切换（成功 / 失败提示、失败回弹），工具与 MCP 源列表改 `Table` + 中文枚举；验证：`tools.spec.ts` 改写后通过
+- [x] 4.5 模型供应商：新建改弹窗（类型 `Select`、模型行移除按钮、测试连接结果提示），列表改 `Table`；验证：`model-providers.spec.ts` 改写后通过
+- [x] 4.6 Skill 库：新建改弹窗，列表改 `Table`，空状态 `Empty` + 入口；验证：`skills.spec.ts` 改写后通过，含空状态入口用例
+- [x] 4.7 运行记录与运行详情：mode / 状态筛选 `Select` + 中文标签，审批失败 `alert()` → `toast.error`，失败原因用 `Alert`；验证：`run-approvals.spec.ts`、`runs.spec.ts` 通过
+- [x] 4.8 Playground：两个选择器改 `Select`；验证：`playground.spec.ts` 改写后通过，`a11y.spec.ts` 对其仍为零违规
+- [x] 4.9 智能体详情：表单两栏栅格、分区标题 `SectionTitle`、版本列表 `Table`；验证：`agents.spec.ts`、`readme-walkthrough.spec.ts` 通过
+- [x] 4.10 `docs/ui-patterns.md` 补齐实现中遇到的场景；验证：4.4–4.9 每页抽查一处，能在文档里找到对应条目
 
 ## 5. 集成检查
 
-- [ ] 5.1 源码约定测试 `tests/ui-conventions.test.ts`：扫描 `src/app` 与 `src/components`，断言无调色板裸色类、无内联颜色、无原生 `<select>` / `<input type="checkbox">`；验证：运行后违例清单为空
-- [ ] 5.2 截图基线项目：`playwright.config.ts` 增加 `visual` 项目与 `test:e2e:visual` 脚本，覆盖登录页与各后台页，基线图入库；验证：首次生成基线，二次运行通过；改一处样式后能报出差异
-- [ ] 5.3 视觉评审一轮：全部页面截图，交视觉模型对照 `ui-patterns.md` 与令牌评审，逐条记录采纳与否；验证：评审清单与处理结果写进提交说明
-- [ ] 5.4 全量验证：`pnpm -r typecheck` 0 错误、`pnpm test:e2e` 全过、`pnpm build` 成功；验证：三条命令的输出
+- [x] 5.1 源码约定测试 `tests/ui-conventions.test.ts`：扫描 `src/app` 与 `src/components`，断言无调色板裸色类、无内联颜色、无原生 `<select>` / `<input type="checkbox">`；验证：运行后违例清单为空
+- [x] 5.2 截图基线项目：`playwright.config.ts` 增加 `visual` 项目与 `test:e2e:visual` 脚本，覆盖登录页与各后台页，基线图入库；验证：首次生成基线，二次运行通过；改一处样式后能报出差异
+- [x] 5.3 视觉评审一轮：全部页面截图，交视觉模型对照 `ui-patterns.md` 与令牌评审，逐条记录采纳与否；验证：评审清单与处理结果写进提交说明
+- [x] 5.4 全量验证：`pnpm -r typecheck` 0 错误、`pnpm test:e2e` 全过、`pnpm build` 成功；验证：三条命令的输出
 
 ## Workflow follow-up
 
