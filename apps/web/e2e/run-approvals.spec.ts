@@ -50,8 +50,9 @@ test("审批区：显示工具与参数，批准后运行完成", async ({ page 
   const runId = await seedWaitingRun();
   await page.goto(`/runs/${runId}`);
 
-  await expect(page.getByRole("heading", { name: /退款客服 · api/ })).toBeVisible();
-  await expect(page.getByText("waiting_approval")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /退款客服 · API 调用/ })).toBeVisible({ timeout: 60_000 });
+  const badge = page.locator("[data-slot=badge]");
+  await expect(badge.filter({ hasText: "待审批" })).toBeVisible();
 
   // 审批区：工具名 + 完整参数
   const approval = page.getByRole("region", { name: "待批准操作" });
@@ -61,13 +62,32 @@ test("审批区：显示工具与参数，批准后运行完成", async ({ page 
 
   // 点击批准 → 回队列
   await approval.getByRole("button", { name: "批准" }).click();
-  await expect(page.getByText("queued")).toBeVisible();
+  await expect(badge.filter({ hasText: "排队中" })).toBeVisible();
 
   // 模拟 worker 完成执行（worker 侧「原参数恰好执行一次」已由 worker 测试覆盖）
   await db.execute(
     sql`update runs set status = 'succeeded', final_output = '通知已发送，退款完成。', pending_approval = null, finished_at = now(), execution_ms = 120 where id = ${runId}::uuid`,
   );
   await page.reload();
-  await expect(page.getByText("succeeded")).toBeVisible();
+  await expect(badge.filter({ hasText: "成功" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("通知已发送，退款完成。")).toBeVisible();
+});
+
+test("审批操作失败：页内提示错误原因，不弹原生对话框", async ({ page }) => {
+  const runId = await seedWaitingRun();
+  await loginAs(page);
+  await page.goto(`/runs/${runId}`);
+  const approve = page.getByRole("region", { name: "待批准操作" }).getByRole("button", { name: "批准" });
+  await expect(approve).toBeVisible({ timeout: 60_000 });
+
+  // 页面还不知道：先在背后批准掉，再点页面上的按钮，请求必然被拒
+  await page.request.post(`/api/runs/${runId}/approve`);
+  let nativeDialog = false;
+  page.on("dialog", (dialog) => {
+    nativeDialog = true;
+    void dialog.dismiss();
+  });
+  await approve.click();
+  await expect(page.getByText("运行不在待批准状态")).toBeVisible();
+  expect(nativeDialog).toBe(false);
 });

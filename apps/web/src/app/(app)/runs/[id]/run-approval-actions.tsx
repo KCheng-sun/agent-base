@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 
 export function RunApprovalActions({ runId }: { runId: string }) {
   const router = useRouter();
@@ -12,10 +14,13 @@ export function RunApprovalActions({ runId }: { runId: string }) {
     try {
       const res = await fetch(`/api/runs/${runId}/${action}`, { method: "POST" });
       if (!res.ok) {
-        alert((await res.json().catch(() => ({}))).error ?? "操作失败");
+        // 非表单操作：失败原因用页内提示
+        toast.error((await res.json().catch(() => ({}))).error ?? "操作失败");
         return;
       }
       router.refresh();
+    } catch {
+      toast.error("操作失败");
     } finally {
       setBusy(null);
     }
@@ -23,12 +28,12 @@ export function RunApprovalActions({ runId }: { runId: string }) {
 
   return (
     <div className="flex gap-2">
-      <button type="button" disabled={busy !== null} onClick={() => void act("approve")} className="rounded-lg border px-4 py-2 text-sm">
+      <Button type="button" disabled={busy !== null} onClick={() => void act("approve")}>
         批准
-      </button>
-      <button type="button" disabled={busy !== null} onClick={() => void act("reject")} className="rounded-lg border px-4 py-2 text-sm">
+      </Button>
+      <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void act("reject")}>
         拒绝
-      </button>
+      </Button>
     </div>
   );
 }

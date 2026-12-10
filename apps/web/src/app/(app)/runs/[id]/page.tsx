@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { runModeLabel, runStatus, stepTypeLabel } from "@/lib/ui/labels";
 import { getRun } from "@/lib/server/runs";
 import { RunApprovalActions } from "./run-approval-actions";
 
@@ -34,22 +39,33 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
     );
   }
   const { run, steps } = detail;
+  const status = runStatus(run.status);
   return (
     <div className="grid gap-8">
-      <div className="grid gap-2">
-        <a href="/runs" className="text-sm text-muted-foreground underline">
-          ← 运行记录
-        </a>
-        <PageHeader title={`${run.agentName} · ${run.mode}`} />
-        <p className={run.status === "failed" ? "text-red-600" : ""}>
-          {run.status}
-          {run.failureReason ? `（原因：${run.failureReason}）` : ""}
-        </p>
+      <div className="grid gap-4">
+        <div>
+          <Link href="/runs" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
+            ← 运行记录
+          </Link>
+        </div>
+        <PageHeader
+          title={`${run.agentName} · ${runModeLabel(run.mode)}`}
+          description={run.finishedAt ? `结束于 ${new Date(run.finishedAt).toLocaleString("zh-CN")}` : `创建于 ${new Date(run.createdAt).toLocaleString("zh-CN")}`}
+        />
+        <div>
+          <Badge variant={status.variant}>{status.label}</Badge>
+        </div>
+        {run.status === "failed" && run.failureReason ? (
+          <Alert variant="destructive">
+            <AlertTitle>运行失败</AlertTitle>
+            <AlertDescription>{run.failureReason}</AlertDescription>
+          </Alert>
+        ) : null}
       </div>
 
       {run.pendingApproval ? (
-        <section aria-label="待批准操作" className="grid gap-3 rounded-lg border border-amber-500 p-4">
-          <h2 className="text-lg font-medium">待批准操作（sensitive 工具）</h2>
+        <Card role="region" aria-label="待批准操作" className="gap-3 border-warning">
+          <h2 className="text-lg font-medium">待批准操作（敏感工具）</h2>
           <ol className="grid gap-2">
             {run.pendingApproval.toolCalls.map((t) => (
               <li key={t.call.id} className="grid gap-1">
@@ -59,39 +75,42 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
             ))}
           </ol>
           <RunApprovalActions runId={run.id} />
-        </section>
+        </Card>
       ) : null}
 
-      <section className="grid gap-2">
+      <section className="grid gap-4" aria-label="概览">
         <h2 className="text-lg font-medium">概览</h2>
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {[
             ["输入", run.input],
             ["最终输出", run.finalOutput ?? "—"],
-            ["token", String(run.tokens ?? "—")],
-            ["执行耗时", `${run.executionMs ?? "—"}ms`],
+            ["Token", run.tokens ? String(run.tokens) : "—"],
+            ["执行耗时", run.executionMs ? `${run.executionMs}ms` : "—"],
             ["创建时间", new Date(run.createdAt).toLocaleString("zh-CN")],
             ["结束时间", run.finishedAt ? new Date(run.finishedAt).toLocaleString("zh-CN") : "—"],
           ].map(([k, v]) => (
             <div key={k} className="grid gap-1 rounded-lg border p-4">
               <dt className="text-xs text-muted-foreground">{k}</dt>
-              <dd className="break-all text-sm">{v}</dd>
+              <dd className="text-sm break-all tabular-nums">{v}</dd>
             </div>
           ))}
         </dl>
       </section>
 
-      <section className="grid gap-2">
+      <section className="grid gap-2" aria-label="步骤时间线">
         <h2 className="text-lg font-medium">步骤时间线</h2>
         <ol className="grid gap-2">
           {steps.map((s) => (
             <li key={s.seq}>
               <details className="rounded-lg border p-4" data-step-type={s.type}>
                 <summary className="cursor-pointer text-sm">
-                  #{s.seq} {s.type}
-                  {s.model ? ` · ${s.model}` : ""} · {s.durationMs}ms
-                  {s.tokens ? ` · ${s.tokens.totalTokens} tokens` : ""}
-                  {s.error ? ` · 错误：${s.error}` : ""}
+                  <span className="font-medium">
+                    #{s.seq} {stepTypeLabel(s.type)}
+                  </span>
+                  {s.model ? <span className="text-muted-foreground"> · {s.model}</span> : null}
+                  <span className="text-muted-foreground tabular-nums"> · {s.durationMs}ms</span>
+                  {s.tokens ? <span className="text-muted-foreground tabular-nums"> · {s.tokens.totalTokens} Token</span> : null}
+                  {s.error ? <span className="text-destructive"> · 错误：{s.error}</span> : null}
                 </summary>
                 <div className="mt-3 grid gap-3 text-sm">
                   {s.type === "model_call" || s.type === "final" ? null : (
@@ -106,7 +125,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
                   </div>
                   {s.tokens ? (
                     <div className="grid gap-1">
-                      <span className="text-xs text-muted-foreground">token</span>
+                      <span className="text-xs text-muted-foreground">Token</span>
                       <pre className="overflow-auto rounded bg-muted p-2 text-xs">{json(s.tokens)}</pre>
                     </div>
                   ) : null}

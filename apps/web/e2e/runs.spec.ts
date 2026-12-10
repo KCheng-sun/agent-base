@@ -144,8 +144,10 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   await expect(row("API 调用")).toHaveCount(1);
 
   await page.goto(`/runs/${okRunId}`);
-  await expect(page.getByRole("heading", { name: /退款客服 · api/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /退款客服 · API 调用/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("退款已完成。")).toBeVisible();
+  // 步骤类型不显示内部标识符
+  await expect(page.locator("summary").first()).toContainText("#1 模型调用");
 
   // 展开 tool_result：完整参数与返回
   const toolResult = page.locator("details[data-step-type=tool_result]");
@@ -157,4 +159,13 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   const toolCall = page.locator("details[data-step-type=tool_call]");
   await toolCall.locator("summary").click();
   await expect(toolCall.getByText(/refund_api/)).toBeVisible();
+});
+
+test("运行详情：失败的运行用醒目提示说明原因，步骤类型为中文", async ({ page }) => {
+  await loginAs(page);
+  const { failedRunId } = await seedRuns();
+  await page.goto(`/runs/${failedRunId}`);
+  await expect(page.getByRole("heading", { name: /退款客服 · Playground/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("[data-slot=badge]").filter({ hasText: "失败" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "运行失败" })).toContainText("timeout");
 });
