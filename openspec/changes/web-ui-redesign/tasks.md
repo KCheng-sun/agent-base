@@ -3,11 +3,11 @@
 ## 0. 准备
 
 - [x] 0.1 把 shadcn 官方 skill 装到 `~/.agents/skills/shadcn`（经 raw 下载 `skills/shadcn/` 下的全部文件），`/reload` 后确认技能出现在清单里；验证：能读到其 `rules/composition.md` 的 overlay 选择表
-- [ ] 0.2 新建 `apps/web/docs/ui-patterns.md`（交互模式表）与仓库根 `AGENTS.md`（指向该文档），并在平台总设计 5.11「页面布局与交互细节」后补一句指向；验证：文档覆盖 `ui-interaction-patterns` 规格的全部场景，文档里的路径都存在
+- [x] 0.2 新建 `apps/web/docs/ui-patterns.md`（交互模式表）与仓库根 `AGENTS.md`（指向该文档），并在平台总设计 5.11「页面布局与交互细节」后补一句指向；验证：文档覆盖 `ui-interaction-patterns` 规格的全部场景，文档里的路径都存在
 
 ## 1. 令牌与基础件
 
-- [ ] 1.1 `globals.css` 按 design D1 更换令牌并新增 `--success` / `--warning` / `--info`（经 `@theme inline` 暴露为颜色工具类）；验证：`pnpm typecheck` 与 `pnpm build` 通过
+- [x] 1.1 `globals.css` 按 design D1 更换令牌并新增 `--success` / `--warning` / `--info`（经 `@theme inline` 暴露为颜色工具类）；验证：`pnpm typecheck` 与 `pnpm build` 通过
 - [ ] 1.2 `lib/ui/labels.ts`：枚举 → 中文标签与 Badge 变体的纯函数；验证：先写 `tests/ui-labels.test.ts`（供应商类型、传输方式、工具类型、运行 mode、运行状态全覆盖，未知取值原样返回）→ 运行失败 → 实现后通过
 - [ ] 1.3 `Badge` 新增 `success` / `warning` / `info` 变体；验证：`pnpm typecheck` 通过
 - [ ] 1.4 `PageHeader`、`SectionTitle` 两个组件；验证：`pnpm typecheck` 通过，并已在样板页使用（见 3.1、3.2）
