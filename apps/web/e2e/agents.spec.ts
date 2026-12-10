@@ -179,3 +179,26 @@ test("智能体页：没有模型供应商时，空状态引导管理员去添�
   await expect(empty.getByRole("link", { name: "模型供应商" })).toHaveAttribute("href", "/model-providers");
   await expect(page.getByRole("button", { name: "新建智能体" })).toHaveCount(0);
 });
+
+test("删除智能体：确认弹窗里取消不删，确认后回到列表并出现提示", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  const { providers } = await page.request.get("/api/model-providers").then((r) => r.json());
+  await page.request.post("/api/agents", { data: { name: "待删除", systemPrompt: "x", providerId: providers[0].id, model: "chat" } });
+  await page.goto("/agents");
+  await page.getByRole("link", { name: "待删除" }).click();
+  await expect(page).toHaveURL(/\/agents\/[0-9a-f-]+$/, { timeout: 60_000 });
+
+  await page.getByRole("button", { name: "删除" }).click();
+  const dialog = page.getByRole("alertdialog", { name: /删除智能体「待删除」/ });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/agents\/[0-9a-f-]+$/);
+
+  await page.getByRole("button", { name: "删除" }).click();
+  await dialog.getByRole("button", { name: "删除" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page.getByText("已删除「待删除」")).toBeVisible();
+  await expect(page.getByRole("link", { name: "待删除" })).toHaveCount(0);
+});

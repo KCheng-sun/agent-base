@@ -5,6 +5,7 @@ import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AgentDeleteDialog } from "./agent-delete-dialog";
 
 import type { AgentView } from "@/lib/server/agents";
 
@@ -63,26 +64,17 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
     })();
   }
 
-  function onAction(action: "copy" | "delete") {
+  function onCopy() {
     setBusy(true);
     void (async () => {
       try {
-        if (action === "copy") {
-          const res = await fetch(`/api/agents/${agent.id}/copy`, { method: "POST" });
-          const body = (await res.json().catch(() => ({}))) as { agent?: { id: string }; error?: string };
-          if (res.ok && body.agent) {
-            router.push(`/agents/${body.agent.id}`);
-            return;
-          }
-          setMessage({ kind: "error", text: body.error ?? "复制失败" });
-        } else if (confirm("删除后不再出现在列表中，API key 立即失效。确认删除？")) {
-          const res = await fetch(`/api/agents/${agent.id}`, { method: "DELETE" });
-          if (res.ok) {
-            router.push("/agents");
-            return;
-          }
-          setMessage({ kind: "error", text: "删除失败" });
+        const res = await fetch(`/api/agents/${agent.id}/copy`, { method: "POST" });
+        const body = (await res.json().catch(() => ({}))) as { agent?: { id: string }; error?: string };
+        if (res.ok && body.agent) {
+          router.push(`/agents/${body.agent.id}`);
+          return;
         }
+        setMessage({ kind: "error", text: body.error ?? "复制失败" });
       } finally {
         setBusy(false);
       }
@@ -216,12 +208,10 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
         <Button type="button" disabled={busy} onClick={onSave}>
           保存
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => onAction("copy")}>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCopy}>
           复制
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => onAction("delete")}>
-          删除
-        </Button>
+        <AgentDeleteDialog agentId={agent.id} name={agent.name} />
       </div>
     </form>
   );
