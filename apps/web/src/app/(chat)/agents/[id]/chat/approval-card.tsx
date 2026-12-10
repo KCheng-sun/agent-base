@@ -7,9 +7,12 @@ export function ApprovalCard({ message, onDecide }: { message: AssistantState; o
   const rejected = decision === "rejected" || message.failureReason === "approval_rejected";
   if (rejected) {
     const names = pendingApproval?.toolCalls.map((t) => t.call.name).join("、");
-    return <p className="text-sm text-muted-foreground">已拒绝执行{names ?? "敏感工具"}，运行已结束。</p>;
+    return <p className="text-sm text-muted-foreground">已拒绝执行 {names ?? "敏感工具"}，运行已结束。</p>;
   }
-  if (decision === "approved") return <p className="text-sm text-muted-foreground">已批准，继续执行…</p>;
+  if (decision === "approved") {
+    const settled = message.phase === "done" || message.phase === "failed";
+    return <p className="text-sm text-muted-foreground">{settled ? "已批准" : "已批准，继续执行…"}</p>;
+  }
   if (message.phase !== "waiting_approval" || !pendingApproval) return null;
   return (
     <div role="region" aria-label="待批准操作" className="grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">

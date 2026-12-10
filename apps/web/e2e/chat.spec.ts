@@ -215,3 +215,38 @@ test("对话与过程：发送 → 状态行与过程面板 → Markdown 回答�
   await input.press("Enter");
   await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toHaveCount(2, { timeout: 30_000 });
 });
+
+test("审批：敏感工具 → 卡片 → 批准后继续并给出回答；拒绝后以失败结束", async ({ page }) => {
+  const agentId = await seedAgent("通知助手", true);
+  await openChat(page, agentId);
+  const input = page.getByLabel("输入消息");
+
+  // 批准
+  await input.fill("发个通知");
+  await input.press("Enter");
+  const approval = page.getByRole("region", { name: "待批准操作" });
+  await expect(approval).toBeVisible({ timeout: 30_000 });
+  await expect(approval).toContainText("notify");
+  await expect(approval).toContainText(JSON.stringify(NOTIFY_ARGS));
+  await expect(input).toBeDisabled();
+  await approval.getByRole("button", { name: "批准" }).click();
+  await expect(page.getByText("已批准，继续执行…")).toBeVisible();
+  await expect(approval).toHaveCount(0);
+  await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
+  await expect(input).toBeEnabled();
+
+  // 过程面板：思考、get_time、思考、notify（闸门 + 执行 + 返回合并为一条，标注已批准）、思考，共 5 步
+  await page.getByText(/过程 · 5 步/).click();
+  await expect(page.getByText("敏感 · 已批准")).toBeVisible();
+  await expect(page.getByText("调用工具 notify", { exact: true })).toHaveCount(1);
+
+  // 拒绝（第二轮）
+  await input.fill("再发一个");
+  await input.press("Enter");
+  const approval2 = page.getByRole("region", { name: "待批准操作" });
+  await expect(approval2).toBeVisible({ timeout: 30_000 });
+  await approval2.getByRole("button", { name: "拒绝" }).click();
+  await expect(page.getByText(/已拒绝执行 notify/)).toBeVisible();
+  await expect(page.getByText(/运行失败/)).toHaveCount(0);
+  await expect(input).toBeEnabled();
+});
