@@ -73,24 +73,28 @@ test("README 最短路径：种子就位 → 建供应商 → 编辑示例智能
   // 1) 首启种子：智能体列表存在示例智能体草稿
   await expect(page.getByRole("link", { name: "示例智能体" })).toBeVisible({ timeout: 60_000 });
 
-  // 2) 配模型供应商（页面表单，指向桩模型）
+  // 2) 配模型供应商（弹窗表单，指向桩模型）
   await page.getByRole("link", { name: "模型供应商" }).click();
-  await page.waitForLoadState("networkidle"); // dev 模式 hydration 会重挂载表单，填值前等它完成
-  await page.getByLabel("名称").fill("stub-llm");
-  await page.getByLabel("类型").selectOption("openai-compatible");
-  await page.getByLabel("Base URL").fill(`http://127.0.0.1:${stubPort}/v1`);
-  await page.getByLabel("API Key").fill("sk-readme-walkthrough");
-  await page.getByLabel("模型 ID").fill("chat");
-  await page.getByLabel("上下文窗口").fill("64000");
-  await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByRole("heading", { name: "stub-llm" })).toBeVisible({ timeout: 60_000 });
+  // 首启种子已带供应商：入口在页头（空列表时在空状态里），全页始终只有一个
+  await page.getByRole("button", { name: "新建供应商" }).click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "新建供应商" });
+  await dialog.getByLabel("名称").fill("stub-llm");
+  await expect(dialog.getByLabel("类型")).toHaveText("OpenAI 兼容");
+  await dialog.getByLabel("Base URL").fill(`http://127.0.0.1:${stubPort}/v1`);
+  await dialog.getByLabel("API Key").fill("sk-readme-walkthrough");
+  await dialog.getByLabel("模型 ID").fill("chat");
+  await dialog.getByLabel("上下文窗口").fill("64000");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "stub-llm" })).toBeVisible({ timeout: 60_000 });
 
   // 3) 编辑示例智能体：切换供应商与模型
   await page.getByRole("link", { name: "智能体" }).click();
   await page.getByRole("link", { name: "示例智能体" }).click();
   await expect(page).toHaveURL(/\/agents\/[0-9a-f-]+$/, { timeout: 60_000 });
-  await page.locator("#edit-provider").selectOption({ label: "stub-llm" });
-  await page.locator("#edit-model").selectOption("chat");
+  await page.getByLabel("供应商").click();
+  await page.getByRole("option", { name: "stub-llm" }).click();
+  await expect(page.getByLabel("模型", { exact: true })).toHaveText("chat");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
 

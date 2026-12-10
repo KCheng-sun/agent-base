@@ -202,3 +202,43 @@ test("删除智能体：确认弹窗里取消不删，确认后回到列表并�
   await expect(page.getByText("已删除「待删除」")).toBeVisible();
   await expect(page.getByRole("link", { name: "待删除" })).toHaveCount(0);
 });
+
+test("智能体详情：分区标题、两栏表单（中文标签、无原生下拉），切换供应商后模型跟着变，版本列表是表格", async ({ page }) => {
+  await login(page);
+  await prepareAgentViaApi(page);
+  await page.request.post("/api/model-providers", {
+    data: { name: "第二供应商", type: "openai-compatible", baseUrl: "http://localhost:9099/v1", apiKey: "sk-x", models: [{ id: "chat2", contextWindow: 64000 }] },
+  });
+  const { providers } = await page.request.get("/api/model-providers").then((r) => r.json());
+  const { agent } = await page
+    .request
+    .post("/api/agents", { data: { name: "详情", systemPrompt: "x", providerId: providers[0].id, model: "chat" } })
+    .then((r) => r.json());
+  await page.request.post(`/api/agents/${agent.id}/publish`);
+  await page.goto(`/agents/${agent.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "详情" })).toBeVisible({ timeout: 60_000 });
+
+  // 分区标题 + 版本表格
+  for (const title of ["基本信息", "API key", "版本"]) {
+    await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
+  }
+  const versions = page.getByRole("table");
+  await expect(versions.getByRole("columnheader")).toHaveText(["版本", "发布时间", "状态", "操作"]);
+  await expect(versions.getByRole("row").filter({ hasText: "v1" })).toContainText("生产版本 v1");
+
+  // 表单：中文标签（是否用了原生下拉由源码约定测试把关：Radix Select 在表单内会自带隐藏 select）
+  await expect(page.getByLabel("最大步数")).toHaveValue(String(agent.policy.maxSteps));
+  await expect(page.getByLabel("供应商")).toHaveText(providers[0].name);
+  await page.getByLabel("供应商").click();
+  await page.getByRole("option", { name: "第二供应商" }).click();
+  await expect(page.getByLabel("模型", { exact: true })).toHaveText("chat2");
+
+  // 保存后仍是受控值落库
+  await page.getByLabel("描述").fill("改一下描述");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
+  await page.reload();
+  await expect(page.getByLabel("描述")).toHaveValue("改一下描述", { timeout: 60_000 });
+  await expect(page.getByLabel("供应商")).toHaveText("第二供应商");
+  await expect(page.getByLabel("模型", { exact: true })).toHaveText("chat2");
+});
