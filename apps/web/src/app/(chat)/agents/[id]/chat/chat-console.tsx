@@ -39,10 +39,12 @@ export function ChatConsole({
     <div className="flex h-full flex-col">
       <header className="shrink-0 border-b">
         <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-3 px-4">
-          <Link href={`/agents/${agentId}`} className="flex items-center gap-1 font-medium hover:underline">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            {agentName}
-          </Link>
+          <h1 className="text-base font-medium">
+            <Link href={`/agents/${agentId}`} className="flex items-center gap-1 hover:underline">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              {agentName}
+            </Link>
+          </h1>
           <span className="text-sm text-muted-foreground">生产版本 v{productionVersion}</span>
           <Button variant="outline" size="sm" className="ml-auto" onClick={newConversation}>
             新对话

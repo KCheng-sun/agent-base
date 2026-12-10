@@ -19,7 +19,7 @@
 - [x] 2.3 `(app)/layout.tsx` 改为 `SidebarProvider` + `Sidebar`（两组、admin 可见性、高亮、底部邮箱与退出），`PageHeader` 内含 `SidebarTrigger`，各页换用 `PageHeader`；README 中导航入口的描述同步；验证：2.2 的用例与 `auth.spec.ts` 通过
 - [x] 2.4 `(app)/loading.tsx` 路由级骨架；验证：文件存在且 e2e 全过，DevTools 限速下手工看到一次骨架
 - [x] 2.5 登录页分栏布局（产品名 + 非纯白背景面板 + 卡片）；验证：`auth.spec.ts` 通过，`a11y.spec.ts` 对 `/login` 零违规
-- [ ] 2.6 `@axe-core/playwright` + `e2e/a11y.spec.ts`：遍历登录页与各后台页，断言 axe（wcag2a、wcag2aa、wcag21aa、best-practice）零违规且 `main` 恰一个；修复 Playground 嵌套 `<main>`；验证：`pnpm test:e2e` 通过
+- [x] 2.6 `@axe-core/playwright` + `e2e/a11y.spec.ts`：遍历登录页与各后台页，断言 axe（wcag2a、wcag2aa、wcag21aa、best-practice）零违规且 `main` 恰一个；修复 Playground 嵌套 `<main>`；验证：`pnpm test:e2e` 通过
 
 ## 3. 样板页（方向确认点）
 

@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   return (
     <SidebarProvider>
-      <Sidebar collapsible="icon">
+      <Sidebar collapsible="icon" role="complementary" aria-label="侧边栏">
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>

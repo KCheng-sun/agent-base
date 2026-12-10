@@ -33,6 +33,7 @@
   "devDependencies": {
     "@agent-base/example-mcp": "workspace:*",
     "@agent-base/stub-model": "workspace:*",
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "^26.6.11",
