@@ -67,6 +67,8 @@ test("登录页：axe 零违规且 main 恰一个", async ({ page }) => {
 });
 
 test("后台各页：axe 零违规且 main 恰一个", async ({ page, request }) => {
+  // dev 下串行访问 9 个页面，首次访问都要现编译：给足总预算（默认 90 秒不够）
+  test.setTimeout(180_000);
   // 造数据：供应商 → 智能体 → 发布 → API key 发起一次运行；另加一个 Skill 与一个 HTTP 工具
   const { provider } = (await request
     .post("/api/model-providers", {

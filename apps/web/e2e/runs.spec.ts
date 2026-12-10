@@ -56,6 +56,62 @@ async function seedRuns(): Promise<{ okRunId: string; failedRunId: string }> {
   return { okRunId, failedRunId };
 }
 
+/** 四种状态各一条，用来验证列表上的状态徽标。 */
+async function seedStatusShowcase(): Promise<void> {
+  const agentId = randomUUID();
+  const providerId = randomUUID();
+  await db.execute(
+    sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, 'p-e2e', 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, '[]'::jsonb)`,
+  );
+  await db.execute(
+    sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '状态样例', ${providerId}::uuid, 'chat', '{}'::jsonb)`,
+  );
+  const samples: Array<["succeeded" | "failed" | "running" | "waiting_approval", "api" | "chat", string | null]> = [
+    ["succeeded", "api", null],
+    ["failed", "api", "timeout"],
+    ["running", "chat", null],
+    ["waiting_approval", "chat", null],
+  ];
+  for (const [status, mode, failureReason] of samples) {
+    await db.execute(
+      sql`insert into runs (id, agent_id, mode, status, policy, input, failure_reason)
+          values (${randomUUID()}::uuid, ${agentId}::uuid, ${mode}, ${status}, '{}'::jsonb, '你好', ${failureReason})`,
+    );
+  }
+}
+
+test("运行列表：表格呈现；四种状态徽标颜色互不相同；空结果有清除入口", async ({ page }) => {
+  await seedStatusShowcase();
+  await loginAs(page);
+  await page.getByRole("link", { name: "运行记录" }).click();
+
+  // dev 下首次访问要现编译这个页面，首屏断言给足时间（与其它用例的首个断言一致）
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible({ timeout: 60_000 });
+  expect(await table.getByRole("columnheader").allTextContents()).toEqual(["智能体", "状态", "来源", "步骤", "Token", "耗时", "时间"]);
+  await expect(table.getByRole("row")).toHaveCount(5);
+
+  // 语义色：成功 / 危险 / 信息 / 警告
+  for (const [label, token] of [
+    ["成功", "text-success"],
+    ["失败", "text-destructive"],
+    ["进行中", "text-info"],
+    ["待审批", "text-warning"],
+  ] as const) {
+    await expect(table.getByText(label, { exact: true })).toHaveClass(new RegExp(token));
+  }
+
+  // 筛选到空结果：空状态 + 清除入口
+  await page.getByLabel("状态").click();
+  await page.getByRole("option", { name: "排队中" }).click();
+  await page.getByRole("button", { name: "筛选" }).click();
+  await expect(page).toHaveURL(/status=queued/);
+  await expect(page.locator("[data-slot=empty]")).toBeVisible();
+  await page.getByRole("link", { name: "清除筛选" }).click();
+  await expect(page).not.toHaveURL(/status=/);
+  await expect(table.getByRole("row")).toHaveCount(5);
+});
+
 test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参数与返回", async ({ page }) => {
   await loginAs(page);
   const { okRunId } = await seedRuns();
@@ -66,20 +122,26 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   // 指标只统计 api（失败的 playground 不计入成功率）
   await expect(page.getByText("成功率")).toBeVisible();
   await expect(page.getByText("100%")).toBeVisible();
-  await expect(page.getByRole("link", { name: /退款客服/ })).toHaveCount(2);
+  // 表格里每行一个指向详情的链接；来源用中文标签
+  const row = (text: string) => page.getByRole("row").filter({ hasText: text });
+  await expect(page.getByRole("link", { name: "退款客服" })).toHaveCount(2);
   await expect(page.getByText("timeout")).toBeVisible();
+  await expect(row("API 调用")).toHaveCount(1);
+  await expect(row("Playground")).toHaveCount(1);
 
-  // 筛选 status=failed：只剩 playground 失败运行
-  await page.getByLabel("状态").selectOption("failed");
+  // 筛选 状态=失败：只剩 playground 的失败运行（统一下拉：点开触发器再选项）
+  await page.getByLabel("状态").click();
+  await page.getByRole("option", { name: "失败" }).click();
   await page.getByRole("button", { name: "筛选" }).click();
   await expect(page).toHaveURL(/status=failed/);
-  await expect(page.getByRole("link", { name: / api / })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /playground/ })).toBeVisible();
+  await expect(row("API 调用")).toHaveCount(0);
+  await expect(row("Playground").getByRole("link", { name: "退款客服" })).toBeVisible();
 
-  // 回到全部，打开成功运行详情
-  await page.getByLabel("状态").selectOption("");
+  // 回到全部
+  await page.getByLabel("状态").click();
+  await page.getByRole("option", { name: "全部" }).click();
   await page.getByRole("button", { name: "筛选" }).click();
-  await expect(page.getByRole("link", { name: / api / })).toHaveCount(1);
+  await expect(row("API 调用")).toHaveCount(1);
 
   await page.goto(`/runs/${okRunId}`);
   await expect(page.getByRole("heading", { name: /退款客服 · api/ })).toBeVisible();

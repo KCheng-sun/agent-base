@@ -25,7 +25,8 @@ async function loginAs(page: Page, email: string, password: string) {
 
 test("admin 创建供应商：测试连接成功、保存后列表显示且密钥为掩码", async ({ page }) => {
   await loginAs(page, "admin@example.com", "admin-password");
-  await page.getByRole("link", { name: "模型供应商" }).click();
+  // 限定在主导航内：智能体页的空状态里也有一个指向「模型供应商」的链接
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "模型供应商" }).click();
   await expect(page).toHaveURL(/\/model-providers/);
 
   await page.getByLabel("名称").fill("deepseek");
