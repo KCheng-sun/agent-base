@@ -9,7 +9,7 @@
 
 - [x] 1.1 `globals.css` 按 design D1 更换令牌并新增 `--success` / `--warning` / `--info`（经 `@theme inline` 暴露为颜色工具类）；验证：`pnpm typecheck` 与 `pnpm build` 通过
 - [x] 1.2 `lib/ui/labels.ts`：枚举 → 中文标签与 Badge 变体的纯函数；验证：先写 `tests/ui-labels.test.ts`（供应商类型、传输方式、工具类型、运行 mode、运行状态全覆盖，未知取值原样返回）→ 运行失败 → 实现后通过
-- [ ] 1.3 `Badge` 新增 `success` / `warning` / `info` 变体；验证：`pnpm typecheck` 通过
+- [x] 1.3 `Badge` 新增 `success` / `warning` / `info` 变体；验证：`pnpm typecheck` 通过
 - [ ] 1.4 `PageHeader`、`SectionTitle` 两个组件；验证：`pnpm typecheck` 通过，并已在样板页使用（见 3.1、3.2）
 
 ## 2. 外壳与门禁
