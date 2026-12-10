@@ -115,5 +115,11 @@ describe("schema", () => {
       [base.agent_id, "{}", base.input],
     );
     expect(ok.rows[0].status).toBe("queued");
+    // 聊天页发起的运行：mode = chat
+    const chat = await client.query(
+      "INSERT INTO runs (agent_id, mode, status, policy, input) VALUES ($1, 'chat', 'queued', $2, $3) RETURNING mode",
+      [base.agent_id, "{}", base.input],
+    );
+    expect(chat.rows[0].mode).toBe("chat");
   });
 });

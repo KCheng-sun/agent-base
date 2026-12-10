@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { agents, run_steps, runs } from "@agent-base/db/schema";
+import { resolveRunTarget } from "./invocation";
 
 export interface RunListItem {
   id: string;
@@ -213,6 +214,26 @@ export async function rejectRun(runId: string): Promise<void | null> {
     .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
     .returning({ id: runs.id });
   return rows.length === 0 ? null : undefined;
+}
+
+/** 聊天页发起：绑定当前生产版本，mode 固定 chat。 */
+export async function startChatRun(input: { agentId: string; message: string; sessionId?: string }): Promise<{ runId: string } | { error: "agent_not_found" | "no_version" }> {
+  const target = await resolveRunTarget(input.agentId);
+  if (!target) return { error: "agent_not_found" };
+  if ("error" in target) return { error: "no_version" };
+  const [row] = await db
+    .insert(runs)
+    .values({
+      agent_id: input.agentId,
+      agent_version_id: target.versionId,
+      mode: "chat",
+      status: "queued",
+      session_id: input.sessionId ?? null,
+      policy: target.policy,
+      input: input.message,
+    })
+    .returning({ id: runs.id });
+  return { runId: row!.id };
 }
 
 /** Playground 发起：草稿写即时快照，指定版本钉住 version；mode 固定 playground。 */

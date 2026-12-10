@@ -3,7 +3,7 @@
 ## 1. 服务端：发起与查询
 
 - [x] 1.1 从 `startExternalRun` 抽出版本解析 `resolveRunTarget(agentId, version?)`（指定版本或生产版本 → versionId + policy），`startExternalRun` 改用它；验证：行为不变，`tests/invocation.test.ts` 等现有测试全过
-- [ ] 1.2 `startChatRun`（mode = chat，绑定生产版本，记录 session_id）与新路由 `POST /api/agents/[id]/chat/runs`；验证：新测试 `tests/chat-run.test.ts` 通过——201 返回 runId、mode 为 chat、发布后改草稿仍按生产版本执行、session_id 落库、未发布 409、message 为空 400、智能体不存在 404、未登录 401
+- [x] 1.2 `startChatRun`（mode = chat，绑定生产版本，记录 session_id）与新路由 `POST /api/agents/[id]/chat/runs`；验证：新测试 `tests/chat-run.test.ts` 通过——201 返回 runId、mode 为 chat、发布后改草稿仍按生产版本执行、session_id 落库、未发布 409、message 为空 400、智能体不存在 404、未登录 401
 - [ ] 1.3 `listRuns` 支持 `sessionId` 过滤，`GET /api/runs` 透传该参数；验证：`tests/runs.test.ts` 新增用例——同一智能体两个会话各一次运行，按 sessionId 只返回对应一条
 
 ## 2. 服务端：指标口径

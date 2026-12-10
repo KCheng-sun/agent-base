@@ -187,7 +187,7 @@ export const runs = pgTable(
   },
   (t) => [
     index("runs_status_idx").on(t.status),
-    check("runs_mode_check", sql`${t.mode} in ('api','playground','evaluation')`),
+    check("runs_mode_check", sql`${t.mode} in ('api','playground','evaluation','chat')`),
     check(
       "runs_status_check",
       sql`${t.status} in ('queued','running','succeeded','failed','waiting_approval')`,

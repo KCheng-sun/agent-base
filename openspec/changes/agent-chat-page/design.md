@@ -14,7 +14,7 @@
 **Goals:**
 
 - 聊天页的界面逻辑尽量落进可单测的纯函数，hook 只做副作用编排。
-- 不改 worker、不改数据库、不改对外 `/v1` 接口。
+- 不改 worker、不改对外 `/v1` 接口；数据库只有一条放开 `runs_mode_check` 取值的迁移。
 
 **Non-Goals:**
 
@@ -24,7 +24,7 @@
 
 - **D1 独立路由组 `(chat)/agents/[id]/chat`**：整屏布局，不带后台顶栏。替代方案是放在 `(app)` 里顶着顶栏——与已批准的线框图不符。登录保护走 `proxy.ts` 的默认规则，不需要新增配置。
 - **D2 单独的发起接口 `POST /api/agents/{id}/chat/runs`**：固定生产版本、`mode = chat`。替代方案是给 `POST /api/runs` 加参数——那个接口的默认语义是「草稿快照」，混用容易出错。生产版本解析从 `startExternalRun` 抽成 `resolveRunTarget` 共用。
-- **D3 新增 `mode = chat`，指标口径 `mode in (api, chat)`**：替代方案是直接记成 `api`——零改动，但运行记录会把页面聊天标成 API 调用，误导排查。`runs.mode` 是无约束的 text 列，不需要迁移。
+- **D3 新增 `mode = chat`，指标口径 `mode in (api, chat)`**：替代方案是直接记成 `api`——零改动，但运行记录会把页面聊天标成 API 调用，误导排查。代价是一条放开 CHECK 约束 `runs_mode_check` 的迁移。
 - **D4 步骤详情用「事件触发 + 拉取运行详情」**：每收到 `step` / `status` 事件拉一次 `GET /api/runs/{id}`。替代方案：纯轮询详情（弃用事件流，产生无效请求）；扩充 SSE 的 `step` 事件（要改 worker、事件规格和测试）。运行最多几十步，多出的请求可忽略，换来运行中就能看到工具名和参数。
 - **D5 纯函数 + 薄 hook**：`lib/chat-model.ts`（步骤归并、历史运行还原、事件到消息状态的归约）与 `lib/run-events.ts`（SSE 分片解析，从 Playground 抽出）在 node 下单测；`use-chat-run.ts` 只做请求、开流、状态更新。
 - **D6 会话标识放在网址 `?session=`**：替代方案：localStorage（换设备或分享网址就丢）、会话表（Phase 1 明确会话是从运行派生的，不建表）。
