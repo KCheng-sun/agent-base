@@ -59,7 +59,7 @@ curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
 # → 状态 / 最终输出 / 失败原因 / 步数 / token
 ```
 
-查看运行过程：平台「运行记录」页有指标与逐步时间线；同一智能体可在 **Playground** 里对话调试（流式文本 + 步骤折叠）。
+查看运行过程：平台「运行记录」页有指标与逐步时间线；同一智能体可在 **Playground** 里对话调试（流式文本 + 步骤折叠）。发布后的智能体点 **使用** 进入对话页（`/agents/{id}/chat`）：逐步过程、Markdown 回答、敏感操作就地审批，刷新后对话仍在。
 
 查看 trace：打开 http://localhost:6006（Arize Phoenix，无需登录），项目 `agent-base` 下每次运行一条 trace（含模型调用、工具执行与每个持久化步骤的 span），可按属性 `run.id` 检索。导出默认开启；要关闭，在 `.env` 设 `OTLP_TRACES_ENDPOINT=`（空串）后 `docker compose up -d worker`。导出失败只记日志，不影响运行。
 
@@ -68,6 +68,6 @@ curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
 ```bash
 docker compose up -d postgres     # Postgres 16 + 测试库
 pnpm install
-pnpm -r typecheck && pnpm -r test   # 单测/集成测试（需要 .env 里的 TEST_DATABASE_URL 与 MASTER_KEY）
+pnpm -r typecheck && pnpm -r test   # 单测/集成测试（串行：各包共用一个测试库；需要 .env 里的 TEST_DATABASE_URL 与 MASTER_KEY）
 pnpm --filter @agent-base/web test:e2e   # Playwright（需要 DATABASE_URL/MASTER_KEY，桩模型由 spec 内置）
 ```
