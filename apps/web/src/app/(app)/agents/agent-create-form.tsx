@@ -1,23 +1,31 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type MouseEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-type Provider = { id: string; name: string; models: Array<{ id: string }> };
+export type Provider = { id: string; name: string; models: Array<{ id: string }> };
 
-export function AgentCreateForm({ providers }: { providers: Provider[] }) {
+export function AgentCreateForm({
+  providers,
+  onCreated,
+  onCancel,
+}: {
+  providers: Provider[];
+  onCreated: () => void;
+  onCancel: () => void;
+}) {
   const router = useRouter();
   const [providerId, setProviderId] = useState(providers[0]!.id);
   const provider = providers.find((p) => p.id === providerId)!;
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  function onCreate(e: MouseEvent<HTMLButtonElement>) {
+  function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget.form!;
+    const form = e.currentTarget;
     const fd = new FormData(form);
     setMessage(null);
     setBusy(true);
@@ -40,6 +48,7 @@ export function AgentCreateForm({ providers }: { providers: Provider[] }) {
         }
         form.reset();
         router.refresh();
+        onCreated();
       } finally {
         setBusy(false);
       }
@@ -47,7 +56,7 @@ export function AgentCreateForm({ providers }: { providers: Provider[] }) {
   }
 
   return (
-    <form className="grid gap-4 rounded-lg border p-4">
+    <form className="grid gap-4" onSubmit={onCreate}>
       <div className="grid gap-2">
         <Label htmlFor="agent-name">名称</Label>
         <Input id="agent-name" name="name" required placeholder="退款客服" />
@@ -95,8 +104,11 @@ export function AgentCreateForm({ providers }: { providers: Provider[] }) {
           {message.text}
         </p>
       ) : null}
-      <div>
-        <Button type="button" disabled={busy} onClick={onCreate}>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+          取消
+        </Button>
+        <Button type="submit" disabled={busy}>
           创建
         </Button>
       </div>

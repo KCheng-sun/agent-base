@@ -4,7 +4,10 @@ import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listProviders } from "@/lib/server/model-providers";
 import { listAgents } from "@/lib/server/agents";
-import { AgentCreateForm } from "./agent-create-form";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { AgentCreateDialog } from "./agent-create-dialog";
 
 export const metadata: Metadata = { title: "智能体 · Agent Base" };
 
@@ -22,36 +25,40 @@ export default async function AgentsPage() {
   }
   const [agents, providers] = await Promise.all([listAgents(), listProviders()]);
   return (
-    <div className="grid gap-8">
-      <h1 className="text-2xl font-semibold">智能体</h1>
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">新建智能体草稿</h2>
-        {providers.length === 0 ? <p className="text-sm text-muted-foreground">请先在「模型供应商」页添加供应商。</p> : <AgentCreateForm providers={providers} />}
-      </section>
-      <section className="grid gap-4">
-        <h2 className="text-lg font-medium">已有智能体</h2>
-        {agents.length === 0 ? <p className="text-sm text-muted-foreground">还没有智能体。</p> : null}
-        <ul className="grid gap-3">
-          {agents.map((a) => (
-            <li key={a.id} className="grid gap-1 rounded-lg border p-4">
-              <a href={`/agents/${a.id}`} className="text-lg font-semibold underline">
-                {a.name}
-              </a>
-              <p className="text-sm text-muted-foreground">
-                模型 {a.model} · {a.productionVersionId ? "已发布" : "草稿"}
-                {a.productionVersionId ? (
-                  <>
-                    {" · "}
-                    <Link href={`/agents/${a.id}/chat`} className="underline">
-                      使用
-                    </Link>
-                  </>
-                ) : null}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div className="grid gap-6">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">智能体</h1>
+        {providers.length > 0 ? <AgentCreateDialog providers={providers} /> : null}
+      </div>
+      {providers.length === 0 ? <p className="text-sm text-muted-foreground">请先在「模型供应商」页添加供应商。</p> : null}
+      {agents.length === 0 ? <p className="text-muted-foreground">还没有智能体。</p> : null}
+      <ul aria-label="智能体列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {agents.map((a) => (
+          <li key={a.id}>
+            <Card className="h-full">
+              <CardHeader>
+                <CardTitle>
+                  <Link href={`/agents/${a.id}`} className="hover:underline">
+                    {a.name}
+                  </Link>
+                </CardTitle>
+                <CardAction>
+                  <Badge variant={a.productionVersionId ? "secondary" : "outline"}>{a.productionVersionId ? "已发布" : "草稿"}</Badge>
+                </CardAction>
+                <CardDescription className="line-clamp-2">{a.description || a.systemPrompt}</CardDescription>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">模型 {a.model}</CardContent>
+              {a.productionVersionId ? (
+                <CardFooter>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/agents/${a.id}/chat`}>使用</Link>
+                  </Button>
+                </CardFooter>
+              ) : null}
+            </Card>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

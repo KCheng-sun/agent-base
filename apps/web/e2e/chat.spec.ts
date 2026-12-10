@@ -8,6 +8,9 @@ import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
 
+// 输入框恢复要等接口往返（dev server 首次调用还需按需编译，实测 2 秒上下），与相邻断言同一预算
+const INPUT_SETTLE = 30_000;
+
 loadDotEnv();
 const db = createDb(process.env.TEST_DATABASE_URL!);
 const cipher = createCipher(process.env.MASTER_KEY!);
@@ -178,7 +181,7 @@ test("对话与过程：发送 → 状态行与过程面板 → Markdown 回答�
   // Markdown 列表要有圆点：Streamdown 输出的是 Tailwind 工具类，globals.css 必须让它被扫描到
   await expect(page.locator('[data-streamdown="list-item"]', { hasText: "已通知 1 人" })).toHaveCSS("list-style-type", "disc");
   await expect(page.getByText("思考中…")).toHaveCount(0);
-  await expect(input).toBeEnabled();
+  await expect(input).toBeEnabled({ timeout: INPUT_SETTLE });
   await expect(input).toHaveValue("");
 
   // 展开面板看步骤
@@ -209,7 +212,7 @@ test("审批：敏感工具 → 卡片 → 批准后继续并给出回答；拒�
   await expect(page.getByText("已批准，继续执行…")).toBeVisible();
   await expect(approval).toHaveCount(0);
   await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
-  await expect(input).toBeEnabled();
+  await expect(input).toBeEnabled({ timeout: INPUT_SETTLE });
 
   // 过程面板：思考、get_time、思考、notify（闸门 + 执行 + 返回合并为一条，标注已批准）、思考，共 5 步
   await page.getByText(/过程 · 5 步/).click();
@@ -224,7 +227,7 @@ test("审批：敏感工具 → 卡片 → 批准后继续并给出回答；拒�
   await approval2.getByRole("button", { name: "拒绝" }).click();
   await expect(page.getByText(/已拒绝执行 notify/)).toBeVisible();
   await expect(page.getByText(/运行失败/)).toHaveCount(0);
-  await expect(input).toBeEnabled();
+  await expect(input).toBeEnabled({ timeout: INPUT_SETTLE });
 });
 
 test("会话恢复：会话 id 在网址；运行中刷新能接上；刷新后对话仍在；新对话清空", async ({ page }) => {
@@ -243,7 +246,7 @@ test("会话恢复：会话 id 在网址；运行中刷新能接上；刷新后�
   await expect(page.getByText(/思考中…|调用工具 get_time…/)).toBeVisible();
   await expect(input).toBeDisabled();
   await expect(page.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toBeVisible({ timeout: 30_000 });
-  await expect(input).toBeEnabled();
+  await expect(input).toBeEnabled({ timeout: INPUT_SETTLE });
 
   // 完成后刷新：对话与过程都在
   await page.reload();
