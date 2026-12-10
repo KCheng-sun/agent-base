@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { createDb, seedExampleData } from "@agent-base/db";
+import { startWorker, stopWorker } from "./worker-process";
 import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
@@ -50,36 +49,15 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => stubServer.close(() => resolve()));
 });
 
-// 真实 worker 进程（消费运行队列 + 内部事件流 9101）
-let worker: ChildProcess;
-
 test.beforeEach(async ({ request }) => {
   await resetDb();
   await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
   // 首启种子（同 compose 的 seed 一次性服务）
   await seedExampleData(db, { exampleMcpUrl: "http://example-mcp:8080/mcp" });
-  worker?.kill();
-  worker = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
-    cwd: path.resolve(import.meta.dirname, "../../../apps/worker"),
-    env: {
-      ...process.env,
-      DATABASE_URL: process.env.TEST_DATABASE_URL!,
-      MASTER_KEY: process.env.MASTER_KEY!,
-      WORKER_POLL_INTERVAL_MS: "200",
-      WORKER_HEARTBEAT_INTERVAL_MS: "1000",
-      WORKER_RECLAIM_THRESHOLD_MS: "30000",
-      WORKER_CONCURRENCY: "1",
-      WORKER_EVENTS_PORT: "9101",
-      WORKER_INTERNAL_TOKEN: "e2e-internal-token",
-    },
-    stdio: "ignore",
-    shell: process.platform === "win32",
-  });
+  await startWorker();
 });
 
-test.afterEach(() => {
-  worker?.kill();
-});
+test.afterEach(stopWorker);
 
 async function loginAs(page: Page) {
   await page.goto("/login");

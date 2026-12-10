@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { createDb } from "@agent-base/db";
+import { startWorker, stopWorker } from "./worker-process";
 import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
@@ -71,49 +70,19 @@ function startStub(): Promise<void> {
   return new Promise((resolve) => stubServer.listen(0, "127.0.0.1", resolve));
 }
 
-// --- 真实 worker 进程（消费运行队列 + 内部事件流 9101） ---
-let worker: ChildProcess;
-
-function startWorker(): void {
-  worker = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
-    cwd: path.resolve(import.meta.dirname, "../../../apps/worker"),
-    env: {
-      ...process.env,
-      DATABASE_URL: process.env.TEST_DATABASE_URL!,
-      MASTER_KEY: process.env.MASTER_KEY!,
-      WORKER_POLL_INTERVAL_MS: "200",
-      WORKER_HEARTBEAT_INTERVAL_MS: "1000",
-      WORKER_RECLAIM_THRESHOLD_MS: "30000",
-      WORKER_CONCURRENCY: "1",
-      WORKER_EVENTS_PORT: "9101",
-      WORKER_INTERNAL_TOKEN: "e2e-internal-token",
-    },
-    stdio: ["ignore", "inherit", "inherit"],
-    shell: process.platform === "win32",
-  });
-}
-
 test.beforeAll(startStub);
 test.afterAll(async () => {
   await new Promise<void>((resolve) => stubServer.close(() => resolve()));
 });
 
-/** Windows 下 spawn 带 shell，kill() 只结束外层 shell，node 进程会漏下并继续轮询测试库：按进程树结束。 */
-function killWorker(): void {
-  if (!worker) return;
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(worker.pid), "/T", "/F"], { stdio: "ignore" });
-  else worker.kill();
-}
-
 test.beforeEach(async ({ request }) => {
   await resetDb();
   await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
   stubPort = (stubServer.address() as { port: number }).port;
-  killWorker();
-  startWorker();
+  await startWorker();
 });
 
-test.afterEach(killWorker);
+test.afterEach(stopWorker);
 
 /** 落一个智能体草稿：挂 get_time；withNotify 时再挂敏感工具 notify。返回智能体 id。 */
 async function seedAgent(name: string, withNotify: boolean): Promise<string> {

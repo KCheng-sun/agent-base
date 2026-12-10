@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { createDb } from "@agent-base/db";
+import { startWorker, stopWorker } from "./worker-process";
 import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
@@ -65,28 +64,6 @@ function startStub(): Promise<void> {
   return new Promise((resolve) => stubServer.listen(0, "127.0.0.1", resolve));
 }
 
-// --- 真实 worker 进程 ---
-let worker: ChildProcess;
-
-function startWorker(): void {
-  worker = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
-    cwd: path.resolve(import.meta.dirname, "../../../apps/worker"),
-    env: {
-      ...process.env,
-      DATABASE_URL: process.env.TEST_DATABASE_URL!,
-      MASTER_KEY: process.env.MASTER_KEY!,
-      WORKER_POLL_INTERVAL_MS: "200",
-      WORKER_HEARTBEAT_INTERVAL_MS: "1000",
-      WORKER_RECLAIM_THRESHOLD_MS: "30000",
-      WORKER_CONCURRENCY: "1",
-      WORKER_EVENTS_PORT: String(WORKER_EVENTS_PORT),
-      WORKER_INTERNAL_TOKEN,
-    },
-    stdio: ["ignore", "inherit", "inherit"],
-    shell: process.platform === "win32",
-  });
-}
-
 async function seedAgent(): Promise<void> {
   const providerId = randomUUID();
   const toolId = randomUUID();
@@ -107,11 +84,9 @@ async function seedAgent(): Promise<void> {
 test.beforeAll(async () => {
   await startStub();
   stubPort = (stubServer.address() as { port: number }).port;
-  startWorker();
 });
 
 test.afterAll(async () => {
-  worker.kill();
   await new Promise<void>((resolve) => stubServer.close(() => resolve()));
 });
 
@@ -119,7 +94,11 @@ test.beforeEach(async ({ request }) => {
   await resetDb();
   await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
   await seedAgent();
+  // 先重置库再启动 worker：worker 轮询时表不存在会直接崩
+  await startWorker();
 });
+
+test.afterEach(stopWorker);
 
 async function loginAs(page: Page) {
   await page.goto("/login");

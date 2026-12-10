@@ -19,7 +19,7 @@ async function wipeData() {
     "tool_sources",
     "model_providers",
     "skills",
-    "auth_users",
+    "users",
     "auth_sessions",
   ]) {
     await db.execute(sql.raw(`truncate table ${table} restart identity cascade`));
