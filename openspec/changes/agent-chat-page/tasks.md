@@ -18,7 +18,7 @@
 
 ## 4. 前端：聊天页
 
-- [ ] 4.1 依赖与组件：web 添加 `streamdown`，`pnpm shadcn add textarea scroll-area tooltip badge`；验证：`pnpm typecheck` 通过，构建不报错
+- [x] 4.1 依赖与组件：web 添加 `streamdown`，`pnpm shadcn add textarea scroll-area tooltip badge`；验证：`pnpm typecheck` 通过，构建不报错
 - [ ] 4.2 路由与骨架：`(chat)/agents/[id]/chat/page.tsx`（取智能体与生产版本号，无生产版本重定向回详情页，不存在 404）与整屏布局、头部（返回 / 生产版本 v{n} / 新对话）、空会话欢迎语；验证：手工访问已发布智能体的聊天页可见，未发布的被带回详情页
 - [ ] 4.3 `use-chat-run.ts` 与 `chat-console.tsx`：发送 → 发起运行 → 开事件流 → 实时状态行与过程面板 → 结束后用 streamdown 渲染回答；运行中禁用输入；新内容自动滚到底；验证：在 Compose 栈上与真实模型对话，回答与过程正确显示
 - [ ] 4.4 `process-panel.tsx`：可折叠面板，标题「过程 · N 步 · X 秒」，展开列出步骤，每步可再展开看内容，长内容限高滚动；验证：手工查看一次含工具调用的运行，步骤、耗时、已批准标注正确
