@@ -11,6 +11,7 @@ export async function GET(req: Request) {
     agentId: params.get("agentId") ?? undefined,
     status: params.get("status") ?? undefined,
     mode: params.get("mode") ?? undefined,
+    sessionId: params.get("sessionId") ?? undefined,
     from: from ? new Date(from) : undefined,
     to: to ? new Date(to) : undefined,
   });

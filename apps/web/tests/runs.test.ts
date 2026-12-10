@@ -17,6 +17,7 @@ interface SeedRun {
   steps?: number;
   createdAt?: Date;
   failureReason?: string | null;
+  sessionId?: string;
 }
 
 async function seedAgent(name: string): Promise<string> {
@@ -38,8 +39,8 @@ async function seedRun(opts: SeedRun = {}): Promise<string> {
   const status = opts.status ?? "succeeded";
   const tokenUsage = opts.tokens === undefined || opts.tokens === null ? null : JSON.stringify({ totalTokens: opts.tokens });
   await db.execute(
-    sql`insert into runs (id, agent_id, mode, status, policy, input, final_output, failure_reason, token_usage, execution_ms, created_at, started_at, finished_at)
-        values (${runId}::uuid, ${agentId}::uuid, ${opts.mode ?? "api"}, ${status}, '{}'::jsonb, 'hi', 'ok', ${opts.failureReason ?? null}, coalesce(${tokenUsage}::jsonb, '{}'::jsonb), ${opts.executionMs ?? 1000}, ${opts.createdAt ?? new Date()}, now(), now())`,
+    sql`insert into runs (id, agent_id, mode, status, policy, input, final_output, failure_reason, token_usage, execution_ms, created_at, started_at, finished_at, session_id)
+        values (${runId}::uuid, ${agentId}::uuid, ${opts.mode ?? "api"}, ${status}, '{}'::jsonb, 'hi', 'ok', ${opts.failureReason ?? null}, coalesce(${tokenUsage}::jsonb, '{}'::jsonb), ${opts.executionMs ?? 1000}, ${opts.createdAt ?? new Date()}, now(), now(), ${opts.sessionId ?? null})`,
   );
   const steps = opts.steps ?? 3;
   for (let seq = 1; seq <= steps; seq++) {
@@ -100,6 +101,18 @@ describe("运行列表", () => {
     expect(last7d.metrics.successRate).toBe(1);
     // agentId 过滤作用于指标
     expect((await listRuns({ agentId: agentB })).metrics.successRate).toBe(0);
+  });
+
+  it("筛选：sessionId（聊天页按会话还原对话），路由透传参数", async () => {
+    const agentId = await seedAgent("客服");
+    await seedRun({ agentId, mode: "chat", sessionId: "s1" });
+    await seedRun({ agentId, mode: "chat", sessionId: "s1" });
+    await seedRun({ agentId, mode: "chat", sessionId: "s2" });
+
+    expect((await listRuns({ sessionId: "s1" })).runs).toHaveLength(2);
+    const cookie = mustCookie(await loginRoute(post({ email: "admin@example.com", password: "admin-password" })));
+    const res = await listRunsRoute(get(`/api/runs?agentId=${agentId}&sessionId=s2&mode=chat`, cookie));
+    expect(((await res.json()) as { runs: unknown[] }).runs).toHaveLength(1);
   });
 
   it("无终态 api 运行时成功率为 null 而非 0", async () => {

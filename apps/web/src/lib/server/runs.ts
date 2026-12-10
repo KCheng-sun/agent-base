@@ -31,6 +31,7 @@ export interface RunFilter {
   agentId?: string;
   status?: string;
   mode?: string;
+  sessionId?: string;
   from?: Date;
   to?: Date;
 }
@@ -40,6 +41,7 @@ const conditions = (filter: RunFilter, opts: { forceApi?: boolean } = {}): SQL |
   if (opts.forceApi) list.push(eq(runs.mode, "api"));
   else if (filter.mode) list.push(eq(runs.mode, filter.mode));
   if (filter.agentId) list.push(eq(runs.agent_id, filter.agentId));
+  if (filter.sessionId) list.push(eq(runs.session_id, filter.sessionId));
   if (filter.status) list.push(eq(runs.status, filter.status));
   if (filter.from) list.push(gte(runs.created_at, filter.from));
   if (filter.to) list.push(lte(runs.created_at, filter.to));
