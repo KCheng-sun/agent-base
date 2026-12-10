@@ -31,38 +31,37 @@ export function AuthForm({ mode, next }: { mode: "login" | "setup"; next?: strin
     router.refresh();
   }
 
+  // 页头（产品名）与分栏布局在 page.tsx，这里只负责表单卡片
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>
-            <h1 className="text-2xl font-semibold">{mode === "setup" ? "创建首个管理员" : "登录 Agent Base"}</h1>
-          </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            {mode === "setup" ? "系统中还没有用户，第一个账号将是管理员。" : "自主规划型智能体托管平台"}
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-4" onSubmit={onSubmit}>
-            <div className="grid gap-2">
-              <Label htmlFor="email">邮箱</Label>
-              <Input id="email" name="email" type="email" autoComplete="username" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="password">密码</Label>
-              <Input id="password" name="password" type="password" autoComplete="current-password" required />
-            </div>
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" disabled={loading}>
-              {mode === "setup" ? "创建管理员" : "登录"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
+    <Card className="w-full">
+      <CardHeader>
+        <CardTitle>
+          <h1 className="text-2xl font-semibold">{mode === "setup" ? "创建首个管理员" : "登录 Agent Base"}</h1>
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          {mode === "setup" ? "系统中还没有用户，第一个账号将是管理员。" : "自主规划型智能体托管平台"}
+        </p>
+      </CardHeader>
+      <CardContent>
+        <form className="grid gap-4" onSubmit={onSubmit}>
+          <div className="grid gap-2">
+            <Label htmlFor="email">邮箱</Label>
+            <Input id="email" name="email" type="email" autoComplete="username" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="password">密码</Label>
+            <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" disabled={loading}>
+            {mode === "setup" ? "创建管理员" : "登录"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

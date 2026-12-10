@@ -64,3 +64,31 @@ test("外壳：member 的侧边栏没有管理组", async ({ page, request }) =>
   await expect(nav(page).getByRole("link")).toHaveText(["智能体", "运行记录", "Playground", "Skill 库"]);
   await expect(nav(page).getByText("管理", { exact: true })).toHaveCount(0);
 });
+
+const card = (page: Page) => page.locator("[data-slot=card]");
+const panel = (page: Page) => page.locator("[data-slot=login-panel]");
+
+test("登录页：桌面端分栏，产品名可见，面板与表单卡片并排且底色不同", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/login");
+  await expect(page.getByText("Agent Base", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("登录 Agent Base");
+  const [p, c] = await Promise.all([panel(page).boundingBox(), card(page).boundingBox()]);
+  expect(p!.x + p!.width).toBeLessThanOrEqual(c!.x);
+  expect(p!.y).toBeLessThan(c!.y + c!.height);
+  expect(p!.y + p!.height).toBeGreaterThan(c!.y);
+  const colors = await page.evaluate(() => {
+    const bg = (el: Element) => getComputedStyle(el).backgroundColor;
+    return { panel: bg(document.querySelector("[data-slot=login-panel]")!), card: bg(document.querySelector("[data-slot=card]")!) };
+  });
+  expect(colors.panel).not.toBe(colors.card);
+  expect(colors.panel).not.toBe("rgb(255, 255, 255)");
+});
+
+test("登录页：手机端上下堆叠，产品名仍可见", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await expect(page.getByText("Agent Base", { exact: true })).toBeVisible();
+  await expect(panel(page)).toBeHidden();
+  await expect(card(page)).toBeVisible();
+});
