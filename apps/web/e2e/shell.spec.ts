@@ -104,9 +104,17 @@ test("外壳：桌面端折叠侧边栏后刷新仍保持折叠", async ({ page 
   await page.getByRole("button", { name: "切换侧边栏" }).click();
   await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBeLessThan(100);
 
+  // 折叠后品牌区跟着收起：文字不露出，标志完整留在图标栏内
+  await expect(page.getByText("Agent Base", { exact: true })).toBeHidden();
+  const rail = (await sidebar.boundingBox())!;
+  const logo = (await sidebar.locator('a[href="/agents"] span[aria-hidden="true"]').boundingBox())!;
+  expect(logo.x).toBeGreaterThanOrEqual(rail.x);
+  expect(logo.x + logo.width).toBeLessThanOrEqual(rail.x + rail.width);
+
   await page.reload();
   await expect(sidebar).toBeVisible({ timeout: 60_000 });
   expect(Math.round((await sidebar.boundingBox())!.width)).toBeLessThan(100);
+  await expect(page.getByText("Agent Base", { exact: true })).toBeHidden();
 });
 
 test("外壳：手机端点切换按钮弹出侧边栏，点导航项后抽屉关闭并跳转", async ({ page }) => {

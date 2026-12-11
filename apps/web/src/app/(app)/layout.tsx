@@ -17,10 +17,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="lg">
                 <Link href="/agents">
-                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground">
+                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground group-data-[collapsible=icon]:size-4 group-data-[collapsible=icon]:text-[10px]">
                     A
                   </span>
-                  <span className="font-semibold">Agent Base</span>
+                  <span className="font-semibold group-data-[collapsible=icon]:hidden">Agent Base</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

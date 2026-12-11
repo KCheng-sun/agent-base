@@ -60,9 +60,10 @@ test("审批区：显示工具与参数，批准后运行完成", async ({ page 
   await expect(approval.getByText("send_notification")).toBeVisible();
   await expect(approval.getByText(/5000/)).toBeVisible();
 
-  // 点击批准 → 回队列
+  // 点击批准 → 回队列；审批卡片随之消失（待批准记录要等 worker 跑完才清，不能拿它当显示条件）
   await approval.getByRole("button", { name: "批准" }).click();
   await expect(badge.filter({ hasText: "排队中" })).toBeVisible();
+  await expect(approval).toHaveCount(0);
 
   // 模拟 worker 完成执行（worker 侧「原参数恰好执行一次」已由 worker 测试覆盖）
   await db.execute(

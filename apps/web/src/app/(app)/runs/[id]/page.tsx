@@ -64,7 +64,8 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
         ) : null}
       </div>
 
-      {run.pendingApproval ? (
+      {/* 待批准记录要等 worker 跑完才清，所以只在「待审批」状态下显示，批准后立即消失 */}
+      {run.status === "waiting_approval" && run.pendingApproval ? (
         <Card role="region" aria-label="待批准操作" className="gap-3 border-warning px-4">
           <SectionTitle>待批准操作（敏感工具）</SectionTitle>
           <ol className="grid gap-2">
