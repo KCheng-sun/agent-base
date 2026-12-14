@@ -1,8 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { buildSystemPrompt, cipherFromEnv, runAgentLoop } from "@agent-base/core";
+import { buildSystemPrompt, cipherFromEnv, runAgentLoop, skillAttachmentToolDefinition } from "@agent-base/core";
 import type { AgentVersionConfig, LoopTool, Message, ModelClient, ModelRef, RunOutcome, RunPolicy, ToolExecutor } from "@agent-base/core";
 import type { Db } from "@agent-base/db";
 import { agent_versions, model_providers, runs } from "@agent-base/db/schema";
+import { runStreamHub } from "./run-stream-hub";
 import { PostgresRunStore, RunTakenOverError } from "./run-store";
 import { withRunSpan, wrapRunStoreForTracing, wrapToolExecutorForTracing, type SpanContextLike } from "./tracing";
 
@@ -97,12 +98,16 @@ async function resolveRun(
     fallbackModel,
     systemPrompt: buildSystemPrompt(config.systemPrompt, config.skills),
     userMessage: run.input,
-    tools: config.tools.map((t) => ({
-      name: t.name,
-      description: t.description ?? "",
-      inputSchema: t.inputSchema,
-      sensitive: t.sensitive,
-    })),
+    tools: [
+      ...config.tools.map((t) => ({
+        name: t.name,
+        description: t.description ?? "",
+        inputSchema: t.inputSchema,
+        sensitive: t.sensitive,
+      })),
+      // 挂载的 Skill 含附件时才暴露内置只读工具
+      ...(config.skills.some((s) => (s.attachments?.length ?? 0) > 0) ? [{ ...skillAttachmentToolDefinition, sensitive: false }] : []),
+    ],
     policy: config.policy,
     contextWindow: model.contextWindow,
       // 领取到 queued 且带 pending_approval 的运行 = 已被批准（approve 动作负责重排队）
@@ -148,7 +153,11 @@ export async function processClaimedRun({
         contextWindow: assembly.contextWindow,
         approvedToolCallIds: assembly.approvedToolCallIds,
         toolExecutor: wrapToolExecutorForTracing(toolExecutor, run.id, parent),
-        store: wrapRunStoreForTracing(store, run.id, parent),
+        // 落库后经 hub 唤醒事件流订阅者；模型增量经 hub 实时广播（不落库）
+        store: runStreamHub.wrapStore(wrapRunStoreForTracing(store, run.id, parent), run.id),
+        onModelTurnStart: () => runStreamHub.startTurn(run.id),
+        onTextDelta: (text) => runStreamHub.pushText(run.id, text),
+        onReasoningDelta: (text) => runStreamHub.pushReasoning(run.id, text),
       }),
     );
     // token 用量汇总（终态后写；接管竞态下静默放弃）
@@ -175,5 +184,7 @@ export async function processClaimedRun({
       // 标记失败本身失败（被接管）——忽略
     }
     throw e;
+  } finally {
+    runStreamHub.finish(run.id);
   }
 }

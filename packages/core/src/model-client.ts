@@ -52,6 +52,8 @@ export interface ModelTurn {
   toolCalls: ToolCall[];
   usage: TokenUsage;
   finishReason: FinishReason;
+  /** 模型的思考过程（供应商返回 reasoning 时才有） */
+  reasoning?: string;
 }
 
 export interface CompleteInput {
@@ -59,6 +61,10 @@ export interface CompleteInput {
   messages: Message[];
   tools: ToolDefinition[];
   signal?: AbortSignal;
+  /** 正文增量，在流式生成过程中逐块调用 */
+  onTextDelta?: (chunk: string) => void;
+  /** 思考增量，在流式生成过程中逐块调用 */
+  onReasoningDelta?: (chunk: string) => void;
 }
 
 export interface ModelClient {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, Cpu, FlaskConical, History, Library, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, Cpu, History, Library, MessageSquare, Wrench, type LucideIcon } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -17,8 +17,8 @@ type Item = { href: string; label: string; icon: LucideIcon };
 
 const MAIN: Item[] = [
   { href: "/agents", label: "智能体", icon: Bot },
+  { href: "/sessions", label: "会话记录", icon: MessageSquare },
   { href: "/runs", label: "运行记录", icon: History },
-  { href: "/playground", label: "Playground", icon: FlaskConical },
   { href: "/skills", label: "Skill 库", icon: Library },
 ];
 const ADMIN: Item[] = [

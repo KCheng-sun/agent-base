@@ -1,8 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { agentCreateSchema, agentUpdateSchema, runPolicySchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
-import { agent_skills, agent_tools, agent_versions, agents, skills, tools } from "@agent-base/db/schema";
+import { agent_skills, agent_tools, agent_versions, agents, skill_attachments, skills, tools } from "@agent-base/db/schema";
+import { cipher } from "./cipher";
 import { db } from "./db";
 
 export type AgentCreate = z.infer<typeof agentCreateSchema>;
@@ -204,11 +205,34 @@ const toolSnapshot = (t: typeof tools.$inferSelect): AgentToolSnapshot => ({
     : { sourceId: t.source_id!, sourceToolName: t.source_tool_name! }),
 });
 
+/** 挂载 Skill 的附件元数据（不读 data 列，用 octet_length 取大小）。 */
+async function skillAttachmentsMeta(
+  skillIds: string[],
+): Promise<Map<string, Array<{ filename: string; contentType: string; size: number }>>> {
+  if (!skillIds.length) return new Map();
+  const rows = await db
+    .select({
+      skillId: skill_attachments.skill_id,
+      filename: skill_attachments.filename,
+      contentType: skill_attachments.content_type,
+      size: sql<number>`octet_length(${skill_attachments.data})`.mapWith(Number),
+    })
+    .from(skill_attachments)
+    .where(inArray(skill_attachments.skill_id, skillIds))
+    .orderBy(skill_attachments.filename);
+  const map = new Map<string, Array<{ filename: string; contentType: string; size: number }>>();
+  for (const r of rows) {
+    map.set(r.skillId, [...(map.get(r.skillId) ?? []), { filename: r.filename, contentType: r.contentType, size: r.size }]);
+  }
+  return map;
+}
+
 /** 草稿当前配置快照：发布与 Playground 草稿运行共用。 */
 export async function buildAgentConfig(agentId: string): Promise<AgentVersionConfig | undefined> {
   const agent = await getAgent(agentId);
   if (!agent) return undefined;
   const [toolRows, skillRows] = await Promise.all([mountedTools(agentId), mountedSkills(agentId)]);
+  const attachmentsBySkill = await skillAttachmentsMeta(skillRows.map((s) => s.id));
   return {
     systemPrompt: agent.systemPrompt,
     model: { providerId: agent.providerId, model: agent.model },
@@ -218,7 +242,13 @@ export async function buildAgentConfig(agentId: string): Promise<AgentVersionCon
         : null,
     policy: agent.policy as AgentVersionConfig["policy"],
     tools: toolRows.map(toolSnapshot),
-    skills: skillRows.map((s) => ({ skillId: s.id, name: s.name, body: s.body })),
+    skills: skillRows.map((s) => ({
+      skillId: s.id,
+      name: s.name,
+      body: s.body,
+      // 附件只记元数据；正文按引用运行时读库（与凭证同原则，快照体积可控）
+      ...((attachmentsBySkill.get(s.id)?.length ?? 0) > 0 ? { attachments: attachmentsBySkill.get(s.id)! } : {}),
+    })),
   };
 }
 
@@ -286,15 +316,37 @@ export async function rollbackAgent(agentId: string, versionId: string): Promise
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** 签发或重置 API key：明文只在本响应出现一次，库里只存 SHA-256。 */
+/** 签发或重置 API key：鉴权用 SHA-256，另存 MASTER_KEY 密文供登录后再查看（卡片「API key」弹窗）。 */
 export async function issueApiKey(agentId: string): Promise<{ apiKey: string } | undefined> {
   if (!(await getAgent(agentId))) return undefined;
   const apiKey = `ak_${randomBytes(32).toString("base64url")}`;
   await db
     .update(agents)
-    .set({ api_key_hash: sha256(apiKey), updated_at: new Date() })
+    .set({ api_key_hash: sha256(apiKey), api_key_enc: cipher.encrypt(apiKey), updated_at: new Date() })
     .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
   return { apiKey };
+}
+
+/**
+ * 查看已签发的 key。viewable=false 的两种情况：迁移前只存了哈希、密文解不开（如换过 MASTER_KEY）——
+ * 都只能重置后再查看，旧 key 在重置前照常可用。
+ */
+export async function getApiKey(agentId: string): Promise<{ hasApiKey: boolean; viewable: boolean; apiKey: string | null } | undefined> {
+  const [row] = await db
+    .select({ hash: agents.api_key_hash, enc: agents.api_key_enc })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), isNull(agents.deleted_at)));
+  if (!row) return undefined;
+  if (!row.hash) return { hasApiKey: false, viewable: false, apiKey: null };
+  let apiKey: string | null = null;
+  if (row.enc) {
+    try {
+      apiKey = cipher.decrypt(row.enc);
+    } catch {
+      apiKey = null;
+    }
+  }
+  return { hasApiKey: true, viewable: apiKey !== null, apiKey };
 }
 
 export interface ResolvedAgent {

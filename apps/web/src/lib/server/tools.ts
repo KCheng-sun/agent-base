@@ -136,6 +136,15 @@ export async function updateTool(id: string, input: HttpToolUpdate): Promise<Too
   if (input.url !== undefined) patch.http_url = input.url;
   if (input.paramLocation !== undefined) patch.http_param_location = input.paramLocation;
   if (input.headers !== undefined) patch.http_headers_enc = encHeaders(input.headers);
+  if (input.headersPatch) {
+    // 局部增删：未改动的键保留原密文，避免前端把掩码当明文回写
+    const [current] = await db.select({ http_headers_enc: tools.http_headers_enc }).from(tools).where(eq(tools.id, id));
+    if (!current) return undefined;
+    const merged = decHeaders(current.http_headers_enc);
+    for (const k of input.headersPatch.remove ?? []) delete merged[k];
+    Object.assign(merged, input.headersPatch.set ?? {});
+    patch.http_headers_enc = encHeaders(merged);
+  }
   if (input.inputSchema !== undefined) {
     const check = validateInputSchema(input.inputSchema);
     if (!check.ok) return { error: check.error };

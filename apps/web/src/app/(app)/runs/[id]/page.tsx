@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { runModeLabel, runStatus, stepTypeLabel } from "@/lib/ui/labels";
-import { getRun } from "@/lib/server/runs";
+import { getRun, type RunStepItem } from "@/lib/server/runs";
 import { RunApprovalActions } from "./run-approval-actions";
 
 export const metadata: Metadata = { title: "运行详情 · Agent Base" };
@@ -17,6 +17,13 @@ export const dynamic = "force-dynamic";
 
 function json(value: unknown): string {
   return value === null || value === undefined ? "—" : JSON.stringify(value, null, 2);
+}
+
+/** 模型调用的思考内容（推理模型的 reasoning）；其余步骤或没有思考时为空串。 */
+function reasoningOf(step: RunStepItem): string {
+  if (step.type !== "model_call" || !step.output || typeof step.output !== "object") return "";
+  const reasoning = (step.output as { reasoning?: unknown }).reasoning;
+  return typeof reasoning === "string" ? reasoning : "";
 }
 
 export default async function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -115,6 +122,12 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
                   {s.error ? <span className="text-destructive"> · 错误：{s.error}</span> : null}
                 </summary>
                 <div className="mt-3 grid gap-3 text-sm">
+                  {reasoningOf(s) ? (
+                    <div className="grid gap-1" data-reasoning>
+                      <span className="text-xs text-muted-foreground">思考过程</span>
+                      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{reasoningOf(s)}</pre>
+                    </div>
+                  ) : null}
                   {s.type === "model_call" || s.type === "final" ? null : (
                     <div className="grid gap-1">
                       <span className="text-xs text-muted-foreground">输入</span>

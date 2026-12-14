@@ -35,7 +35,7 @@ describe("枚举文案（ui-design-system：枚举值的展示文案）", () => 
 
   it("运行 mode、MCP 传输、来源与工具 kind、步骤类型、角色：已知取值全覆盖", () => {
     const table: Array<[(v: string) => string, Record<string, string>]> = [
-      [runModeLabel, { api: "API 调用", playground: "Playground", evaluation: "评测", chat: "聊天页" }],
+      [runModeLabel, { api: "API 调用", playground: "调试", evaluation: "评测", chat: "对话" }],
       [transportLabel, { http: "Streamable HTTP", sse: "HTTP + SSE" }],
       [sourceKindLabel, { "mcp-http": "MCP · Streamable HTTP", "mcp-sse": "MCP · SSE" }],
       [toolKindLabel, { http: "HTTP", mcp: "MCP" }],

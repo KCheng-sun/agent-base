@@ -11,7 +11,8 @@ const TRANSPORT = { http: "Streamable HTTP", sse: "HTTP + SSE" };
 const SOURCE_KIND = { "mcp-http": "MCP · Streamable HTTP", "mcp-sse": "MCP · SSE" };
 const TOOL_KIND = { http: "HTTP", mcp: "MCP" };
 const PARAM_LOCATION = { query: "查询参数", body: "请求体" };
-const RUN_MODE = { api: "API 调用", playground: "Playground", evaluation: "评测", chat: "聊天页" };
+// playground 即对话弹窗里对草稿 / 历史版本的调试（原独立 Playground 页已移除）
+const RUN_MODE = { api: "API 调用", playground: "调试", evaluation: "评测", chat: "对话" };
 const STEP_TYPE = { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" };
 
 interface StatusView {

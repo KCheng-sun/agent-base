@@ -2,12 +2,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agent_tools, agents, agent_versions, model_providers, tools } from "@agent-base/db/schema";
 import { createExampleMcpServer } from "@agent-base/example-mcp";
+import { startStubModel, text, type StubModel } from "@agent-base/stub-model";
 import { POST as login } from "../src/app/api/auth/login/route";
 import { POST as setup } from "../src/app/api/auth/setup/route";
 import { POST as createUser } from "../src/app/api/users/route";
 import { GET as listSources, POST as registerSource } from "../src/app/api/tool-sources/route";
 import { DELETE as deleteSource } from "../src/app/api/tool-sources/[id]/route";
 import { GET as listTools, POST as createTool } from "../src/app/api/tools/route";
+import { POST as parseHttp } from "../src/app/api/tools/parse-http/route";
 import { DELETE as deleteTool, PATCH } from "../src/app/api/tools/[id]/route";
 import { db } from "../src/lib/server/db";
 import { get, mustCookie, post, resetDb } from "./setup";
@@ -59,15 +61,17 @@ async function createAgentMounting(toolId: string | null) {
 describe("工具库", () => {
   const server = createExampleMcpServer();
   let mcpUrl: string;
+  let stub: StubModel;
 
   beforeAll(async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const addr = server.address();
     mcpUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/mcp`;
   });
-  afterAll(() => {
+  afterAll(async () => {
     server.closeAllConnections();
     server.close();
+    await stub?.close();
   });
   beforeAll(resetDb);
   beforeEach(resetDb);
@@ -175,5 +179,96 @@ describe("工具库", () => {
 
     const res = await deleteSource(req("DELETE", `/api/tool-sources/${body.source.id}`, admin), withId(body.source.id));
     expect(res.status).toBe(409);
+  });
+
+  it("编辑 HTTP 工具：headersPatch 局部增删，未改动的密文原样保留", async () => {
+    const { admin } = await bootstrap();
+    const { tool } = await createHttpTool(admin);
+    const [before] = await db.select().from(tools).where(eq(tools.id, tool.id));
+
+    const res = await PATCH(
+      req("PATCH", `/api/tools/${tool.id}`, admin, {
+        description: "改描述",
+        headersPatch: { set: { "X-Tenant": "t1" }, remove: ["X-Legacy"] },
+      }),
+      withId(tool.id),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { tool: { description: string; httpHeaders: Record<string, string> } };
+    expect(body.tool.description).toBe("改描述");
+    expect(body.tool.httpHeaders["X-Tenant"]).toBe("****");
+    expect(body.tool.httpHeaders.authorization).toBe("****5678");
+
+    const [after] = await db.select().from(tools).where(eq(tools.id, tool.id));
+    expect(after!.http_headers_enc).not.toEqual(before!.http_headers_enc); // 重新加密
+    const cipher = (await import("../src/lib/server/cipher")).cipher;
+    expect(JSON.parse(cipher.decrypt((after!.http_headers_enc as { enc: string }).enc))).toEqual({
+      authorization: "Bearer tok-12345678",
+      "X-Tenant": "t1",
+    });
+  });
+
+  it("parse-http：member 403；admin 用已配置模型解析 curl 并过滤噪音头；非法入参 400", async () => {
+    const { admin, member } = await bootstrap();
+    stub = await startStubModel({ port: 0 });
+    const { POST: createProvider } = await import("../src/app/api/model-providers/route");
+    const providerRes = await createProvider(
+      post({ name: "stub", type: "openai-compatible", baseUrl: `${stub.url()}/v1`, apiKey: "sk-test", models: [{ id: "stub", contextWindow: 64000 }] }, admin),
+    );
+    expect(providerRes.status).toBe(200);
+    const providerId = ((await providerRes.json()) as { provider: { id: string } }).provider.id;
+
+    const denied = await parseHttp(post({ providerId, model: "stub", source: "curl x" }, member));
+    expect(denied.status).toBe(403);
+
+    const bad = await parseHttp(post({ providerId, model: "stub", source: "" }, admin));
+    expect(bad.status).toBe(400);
+
+    await stub.setScript([
+      text(
+        JSON.stringify({
+          name: "get_weather",
+          description: "查询天气",
+          method: "get",
+          url: "https://api.example.com/weather?city=beijing",
+          paramLocation: "query",
+          headers: { "sec-ch-ua": '"Chromium";v="158"', "X-API-Key": "k1" },
+          inputSchema: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+        }),
+      ),
+    ]);
+    const ok = await parseHttp(post({ providerId, model: "stub", source: "curl 'https://api.example.com/weather?city=beijing'" }, admin));
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { tool: { name: string; url: string; headers: Record<string, string> } };
+    expect(body.tool.name).toBe("get_weather");
+    expect(body.tool.url).toBe("https://api.example.com/weather");
+    expect(body.tool.headers).toEqual({ "X-API-Key": "k1" });
+
+    // 接口文档文本（不是 curl）同样交给模型解析：按文档描述回填方法 / 鉴权头 / body 入参
+    await stub.setScript([
+      text(
+        JSON.stringify({
+          name: "create_order",
+          description: "创建订单",
+          method: "POST",
+          url: "https://api.example.com/orders",
+          paramLocation: "body",
+          headers: { Authorization: "Bearer <token>" },
+          inputSchema: { type: "object", properties: { sku: { type: "string" }, qty: { type: "integer" } }, required: ["sku", "qty"] },
+        }),
+      ),
+    ]);
+    const fromDoc = await parseHttp(
+      post({ providerId, model: "stub", source: "创建订单\nPOST https://api.example.com/orders\n鉴权：Authorization: Bearer <token>\n入参（JSON body）：sku 字符串必填，qty 整数必填" }, admin),
+    );
+    expect(fromDoc.status).toBe(200);
+    const docTool = ((await fromDoc.json()) as { tool: { method: string; paramLocation: string; headers: Record<string, string>; inputSchema: { required: string[] } } }).tool;
+    expect(docTool).toMatchObject({ method: "POST", paramLocation: "body", headers: { Authorization: "Bearer <token>" } });
+    expect(docTool.inputSchema.required).toEqual(["sku", "qty"]);
+
+    await stub.setScript([text("我不是 JSON")]);
+    const unparsable = await parseHttp(post({ providerId, model: "stub", source: "curl x" }, admin));
+    expect(unparsable.status).toBe(400);
+    expect(((await unparsable.json()) as { error: string }).error).toContain("JSON");
   });
 });

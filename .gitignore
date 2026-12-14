@@ -13,3 +13,8 @@ Thumbs.db
 test-results/
 playwright-report/
 .worktrees/
+
+# e2e 独立构建目录（NEXT_DIST_DIR=.next-e2e）
+apps/web/.next-e2e/
+# 演示录屏脚本，演示结束后删除
+apps/web/e2e/demo-tour.spec.ts

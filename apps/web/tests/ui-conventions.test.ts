@@ -25,7 +25,11 @@ export function detect(source: string): Array<{ line: number; rule: Rule; text: 
 const SRC = join(process.cwd(), "src");
 const SCAN_DIRS = ["app", "components"];
 // shadcn 自带组件是上游代码（约定不改）：遮罩用的 bg-black/… 和组件内部的原生元素都属于实现细节，这两条规则豁免
-const EXEMPT: Partial<Record<Rule, string[]>> = { palette: ["components/ui"], "native-control": ["components/ui"] };
+// 自定义上传按钮里 sr-only 的 <input type="file"> 同属实现细节（页面代码仍不写原生控件）
+const EXEMPT: Partial<Record<Rule, string[]>> = {
+  palette: ["components/ui"],
+  "native-control": ["components/ui", "components/file-upload-button.tsx"],
+};
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })

@@ -5,27 +5,39 @@ export interface ToolCallSpec {
   args: Record<string, unknown>;
 }
 
+/** 请求 stream: true 时如何分块；非流式请求忽略。 */
+export interface StreamScript {
+  /** 以 reasoning_content 增量先于正文下发 */
+  reasoning?: string;
+  /** 正文每块的字符数，默认 6 */
+  chunkSize?: number;
+  /** 相邻两块的间隔毫秒数 */
+  chunkDelayMs?: number;
+}
+
 export interface ScriptedResponse {
   status: number;
   body: unknown;
   delayMs?: number;
+  stream?: StreamScript;
 }
+
+type ScriptExtra = { delayMs?: number } & StreamScript;
 
 export interface RecordedRequest {
   path: string;
   body: { model?: string; messages?: unknown[]; tools?: unknown[]; [k: string]: unknown };
 }
 
-export function text(content: string, extra: { delayMs?: number } = {}): ScriptedResponse {
-  return completion({ content }, undefined, "stop", extra.delayMs);
+export function text(content: string, extra: ScriptExtra = {}): ScriptedResponse {
+  return completion({ content, ...(extra.reasoning ? { reasoning_content: extra.reasoning } : {}) }, "stop", extra);
 }
 
-export function toolCalls(calls: ToolCallSpec[], extra: { delayMs?: number } = {}): ScriptedResponse {
+export function toolCalls(calls: ToolCallSpec[], extra: ScriptExtra = {}): ScriptedResponse {
   return completion(
     { content: null, tool_calls: calls.map((c, i) => ({ id: `call_${i}`, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) },
-    undefined,
     "tool_calls",
-    extra.delayMs,
+    extra,
   );
 }
 
@@ -33,10 +45,20 @@ export function error(status: number, message: string, extra: { delayMs?: number
   return { status, body: { error: { message, type: "stub_error", code: status } }, delayMs: extra.delayMs };
 }
 
-function completion(message: Record<string, unknown>, _model: string | undefined, finish: string, delayMs?: number): ScriptedResponse {
+interface CompletionBody {
+  id: string;
+  created: number;
+  model: string;
+  choices: Array<{ index: number; message: Record<string, unknown>; finish_reason: string }>;
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+}
+
+function completion(message: Record<string, unknown>, finish: string, extra: ScriptExtra): ScriptedResponse {
+  const { delayMs, ...stream } = extra;
   return {
     status: 200,
     delayMs,
+    stream,
     body: {
       id: `chatcmpl-stub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       object: "chat.completion",
@@ -44,8 +66,41 @@ function completion(message: Record<string, unknown>, _model: string | undefined
       model: "stub",
       choices: [{ index: 0, message: { role: "assistant", ...message }, finish_reason: finish }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    },
-  };
+    } };
+}
+
+function splitChars(s: string, size: number): string[] {
+  const chars = Array.from(s);
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i += size) out.push(chars.slice(i, i + size).join(""));
+  return out;
+}
+
+/** 把一次 completion 拆成 OpenAI 分块：思考增量 → 正文增量 → tool_calls → finish → usage → [DONE]。 */
+async function sendStream(res: ServerResponse, body: CompletionBody, opts: StreamScript) {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+  const { message, finish_reason } = body.choices[0]!;
+  const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({
+    id: body.id,
+    object: "chat.completion.chunk",
+    created: body.created,
+    model: body.model,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const size = opts.chunkSize ?? 6;
+  const chunks: unknown[] = [
+    ...(typeof message.reasoning_content === "string" ? splitChars(message.reasoning_content, size).map((p) => chunk({ reasoning_content: p })) : []),
+    chunk({ role: "assistant", content: "" }),
+    ...(typeof message.content === "string" ? splitChars(message.content, size).map((p) => chunk({ content: p })) : []),
+    ...((message.tool_calls as Array<Record<string, unknown>> | undefined) ?? []).map((tc, index) => chunk({ tool_calls: [{ index, ...tc }] })),
+    chunk({}, finish_reason),
+    { id: body.id, object: "chat.completion.chunk", created: body.created, model: body.model, choices: [], usage: body.usage },
+  ];
+  for (const c of chunks) {
+    res.write(`data: ${JSON.stringify(c)}\n\n`);
+    if (opts.chunkDelayMs) await new Promise((r) => setTimeout(r, opts.chunkDelayMs));
+  }
+  res.end("data: [DONE]\n\n");
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -82,8 +137,10 @@ export async function startStubModel(opts: StubOptions = {}): Promise<StubModel>
   const queue: ScriptedResponse[] = [];
   const requests: RecordedRequest[] = [];
 
-  const send = async (res: ServerResponse, scripted: ScriptedResponse) => {
+  const send = async (res: ServerResponse, scripted: ScriptedResponse, streaming: boolean) => {
     if (scripted.delayMs) await new Promise((r) => setTimeout(r, scripted.delayMs));
+    const body = scripted.body as CompletionBody | undefined;
+    if (streaming && scripted.status === 200 && Array.isArray(body?.choices)) return sendStream(res, body, scripted.stream ?? {});
     res.writeHead(scripted.status, { "content-type": "application/json" });
     res.end(JSON.stringify(scripted.body));
   };
@@ -118,9 +175,8 @@ export async function startStubModel(opts: StubOptions = {}): Promise<StubModel>
     if (req.method === "POST" && url.pathname.endsWith("/chat/completions")) {
       const body = JSON.parse(raw) as RecordedRequest["body"];
       requests.push({ path: url.pathname, body });
-      const scripted = queue.shift();
-      if (scripted) return send(res, scripted);
-      return send(res, text(`stub: ${lastUserContent(body)}`));
+      const scripted = queue.shift() ?? text(`stub: ${lastUserContent(body)}`);
+      return send(res, scripted, body.stream === true);
     }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: { message: `no route ${req.method} ${url.pathname}` } }));

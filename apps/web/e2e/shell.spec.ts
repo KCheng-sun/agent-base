@@ -36,7 +36,7 @@ test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与�
   await page.reload();
 
   // 两组：常用四项 + 管理组两项（admin）
-  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "运行记录", "Playground", "Skill 库", "模型供应商", "工具库"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "Skill 库", "模型供应商", "工具库"]);
   await expect(nav(page).getByText("管理", { exact: true })).toBeVisible();
 
   // 页头：恰一个一级标题；切换按钮与标题、主操作在同一行，主操作在右侧
@@ -60,10 +60,17 @@ test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与�
   await expect(nav(page).getByRole("link", { name: "运行记录" })).not.toHaveAttribute("aria-current", "page");
 });
 
+test("外壳：独立 Playground 页已移除，/playground 重定向到智能体", async ({ page }) => {
+  await loginAs(page, "admin@example.com", "admin-password");
+  await page.goto("/playground");
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(nav(page).getByRole("link", { name: "Playground" })).toHaveCount(0);
+});
+
 test("外壳：member 的侧边栏没有管理组", async ({ page, request }) => {
   await request.post("/api/users", { data: { email: "m@example.com", password: "member-password" } });
   await loginAs(page, "m@example.com", "member-password");
-  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "运行记录", "Playground", "Skill 库"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "Skill 库"]);
   await expect(nav(page).getByText("管理", { exact: true })).toHaveCount(0);
 });
 
@@ -110,6 +117,13 @@ test("外壳：桌面端折叠侧边栏后刷新仍保持折叠", async ({ page 
   const logo = (await sidebar.locator('a[href="/agents"] span[aria-hidden="true"]').boundingBox())!;
   expect(logo.x).toBeGreaterThanOrEqual(rail.x);
   expect(logo.x + logo.width).toBeLessThanOrEqual(rail.x + rail.width);
+  // 标志与导航图标同轴：都居中于图标栏
+  const logoBox = sidebar.locator('a[href="/agents"] span[aria-hidden="true"]');
+  const firstIcon = sidebar.getByRole("navigation", { name: "主导航" }).locator("svg").first();
+  await expect.poll(async () => {
+    const [l, i] = await Promise.all([logoBox, firstIcon].map((loc) => loc.boundingBox()));
+    return Math.abs(l!.x + l!.width / 2 - (i!.x + i!.width / 2));
+  }).toBeLessThan(1);
 
   await page.reload();
   await expect(sidebar).toBeVisible({ timeout: 60_000 });

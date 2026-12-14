@@ -25,6 +25,11 @@ export class FakeModelClient implements ModelClient {
     const next = this.script.shift();
     if (next === undefined) throw new Error("FakeModelClient 脚本耗尽");
     if (next instanceof Error) throw next;
+    // 带 reasoning 的轮次触发流式回调，供「循环透传增量」的用例断言顺序
+    if (next.reasoning) {
+      input.onTextDelta?.("a");
+      input.onReasoningDelta?.(next.reasoning);
+    }
     return next;
   }
 }

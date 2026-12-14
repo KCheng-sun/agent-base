@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agent_skills, agents, model_providers, skill_attachments, skills } from "@agent-base/db/schema";
@@ -7,7 +8,8 @@ import { POST as createUser } from "../src/app/api/users/route";
 import { GET as listSkills, POST as createSkill } from "../src/app/api/skills/route";
 import { DELETE as deleteSkill, GET as getSkill, PATCH } from "../src/app/api/skills/[id]/route";
 import { POST as uploadAttachment } from "../src/app/api/skills/[id]/attachments/route";
-import { GET as downloadAttachment } from "../src/app/api/skills/[id]/attachments/[attId]/route";
+import { DELETE as deleteAttachment, GET as downloadAttachment } from "../src/app/api/skills/[id]/attachments/[attId]/route";
+import { POST as importZip } from "../src/app/api/skills/import/route";
 import { db } from "../src/lib/server/db";
 import { get, mustCookie, post, resetDb } from "./setup";
 
@@ -69,7 +71,7 @@ describe("skills", () => {
     expect(Array.from(new Uint8Array(await down.arrayBuffer()))).toEqual([1, 2, 3]);
 
     const list = (await (await listSkills(get("/api/skills", member))).json()) as {
-      skills: Array<{ name: string; attachments: Array<{ filename: string }> }>;
+      skills: Array<{ name: string; attachments: Array<{ filename: string; contentType: string }> }>;
     };
     expect(list.skills[0]!.attachments.map((a) => a.filename)).toEqual(["policy.pdf"]);
   });
@@ -129,5 +131,68 @@ describe("skills", () => {
     expect(res.status).toBe(200);
     expect(await db.select().from(skills).where(eq(skills.id, id))).toHaveLength(0);
     expect(await db.select().from(skill_attachments).where(eq(skill_attachments.skill_id, id))).toHaveLength(0);
+  });
+
+  it("附件：inline 预览、DELETE 删除、跨 Skill id 访问 404", async () => {
+    const { member } = await bootstrap();
+    const { body } = await createSkillAs(member);
+    const id = body.skill!.id;
+    const fd = new FormData();
+    fd.set("file", new File(["# 参考"], "references/notes.md", { type: "text/markdown" }));
+    const up = (await (await uploadAttachment(req("POST", `/api/skills/${id}/attachments`, member, fd), withId(id))).json()) as {
+      attachment: { id: string };
+    };
+    const attId = up.attachment.id;
+
+    const inline = await downloadAttachment(req("GET", `/api/skills/${id}/attachments/${attId}?inline=1`, member), {
+      params: Promise.resolve({ id, attId }),
+    });
+    expect(inline.status).toBe(200);
+    expect(inline.headers.get("content-disposition")).toContain("inline");
+    expect(await inline.text()).toBe("# 参考");
+
+    const other = await createSkillAs(member, { name: "other", body: "x" });
+    const cross = await downloadAttachment(req("GET", `/api/skills/${other.body.skill!.id}/attachments/${attId}`, member), {
+      params: Promise.resolve({ id: other.body.skill!.id, attId }),
+    });
+    expect(cross.status).toBe(404);
+
+    const del = await deleteAttachment(req("DELETE", `/api/skills/${id}/attachments/${attId}`, member), { params: Promise.resolve({ id, attId }) });
+    expect(del.status).toBe(200);
+    expect((await downloadAttachment(req("GET", `/api/skills/${id}/attachments/${attId}`, member), { params: Promise.resolve({ id, attId }) })).status).toBe(404);
+  });
+
+  it("导入 zip：标准包创建 Skill 与附件；重名 409；非法包 400", async () => {
+    const { member } = await bootstrap();
+    const zip = readFileSync(new URL("../../../examples/skills/bilingual-copy-humanizer-1.0.0.zip", import.meta.url));
+    const fd = new FormData();
+    fd.set("file", new File([zip], "bilingual-copy-humanizer-1.0.0.zip", { type: "application/zip" }));
+    const res = await importZip(req("POST", "/api/skills/import", member, fd));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { skill: { id: string; name: string; body: string; attachments: Array<{ filename: string; contentType: string }> } };
+    expect(body.skill.name).toBe("bilingual-copy-humanizer");
+    expect(body.skill.body).toContain("bilingual");
+    expect(body.skill.attachments.map((a) => a.filename).sort()).toEqual([
+      "INSTALL.md",
+      "_meta.json",
+      "agents/openai.yaml",
+      "references/auth-prompt.md",
+      "references/banned-words.md",
+      "references/examples.md",
+      "references/structures.md",
+      "references/workflow-details.md",
+    ]);
+    expect(body.skill.attachments.find((a) => a.filename === "references/banned-words.md")!.contentType).toBe("text/markdown");
+
+    const again = await importZip(req("POST", "/api/skills/import", member, (() => { const f = new FormData(); f.set("file", new File([zip], "a.zip", { type: "application/zip" })); return f; })()));
+    expect(again.status).toBe(409);
+
+    const renamed = await importZip(req("POST", "/api/skills/import", member, (() => { const f = new FormData(); f.set("file", new File([zip], "a.zip", { type: "application/zip" })); f.set("name", "renamed-skill"); return f; })()));
+    expect(renamed.status).toBe(200);
+
+    const bad = await importZip(req("POST", "/api/skills/import", member, (() => { const f = new FormData(); f.set("file", new File([Buffer.from("not a zip")], "bad.zip", { type: "application/zip" })); return f; })()));
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBeTruthy();
+    expect(await db.select().from(skills).where(eq(skills.name, "bad"))).toHaveLength(0);
   });
 });

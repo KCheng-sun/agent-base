@@ -35,10 +35,24 @@ export class HttpToolExecutor implements ToolExecutor {
     }
     if (!validate(args)) return { ok: false, error: this.ajv.errorsText(validate.errors) };
 
+    // 替换 URL 中的 {param} 路径占位符；剩余未消耗参数再按 query / body 发送
+    const consumed = new Set<string>();
+    let missingPathParam: string | null = null;
+    const resolvedUrl = config.url.replace(/\{([A-Za-z0-9_.-]+)\}/g, (_m, key: string) => {
+      if (args[key] === undefined || args[key] === null) {
+        missingPathParam ??= key;
+        return "";
+      }
+      consumed.add(key);
+      return encodeURIComponent(String(args[key]));
+    });
+    if (missingPathParam) return { ok: false, error: `缺少路径参数: ${missingPathParam}` };
+
+    const restArgs = Object.fromEntries(Object.entries(args).filter(([k]) => !consumed.has(k)));
     const headers: Record<string, string> = { ...config.headers };
     let body: string | undefined;
     if (config.paramLocation === "body") {
-      body = JSON.stringify(args);
+      body = JSON.stringify(restArgs);
       headers["content-type"] ??= "application/json";
     }
 
@@ -48,10 +62,10 @@ export class HttpToolExecutor implements ToolExecutor {
     opts.signal?.addEventListener("abort", onAbort);
     if (opts.signal?.aborted) controller.abort();
     try {
-      let url = config.url;
+      let url = resolvedUrl;
       if (config.paramLocation === "query") {
-        const u = new URL(config.url);
-        for (const [key, value] of Object.entries(args)) {
+        const u = new URL(resolvedUrl);
+        for (const [key, value] of Object.entries(restArgs)) {
           u.searchParams.set(key, typeof value === "string" ? value : JSON.stringify(value));
         }
         url = u.toString();

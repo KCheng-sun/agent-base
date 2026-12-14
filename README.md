@@ -42,8 +42,8 @@ docker compose up -d
 跑通第一次运行（页面四步）：
 
 1. **模型供应商**页新建供应商：填真实 Base URL、API Key，添加一个模型（记下模型 ID）；
-2. **智能体**列表进入「示例智能体」→ 编辑草稿：选刚建的供应商与模型 → 保存 → **发布**；
-3. 详情页点 **签发 API key**（只显示一次，立即保存）；
+2. **智能体**列表进入「示例智能体」→ 编辑草稿：选刚建的供应商与模型 → **保存** → 回到列表，在卡片上点 **发布**；
+3. 卡片上点 **API key** → **签发 API key**（弹窗里随时可查看、复制；**重置**后旧 key 立即失效）；
 4. 外部发起运行并查询：
 
 ```bash
@@ -59,9 +59,13 @@ curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
 # → 状态 / 最终输出 / 失败原因 / 步数 / token
 ```
 
-查看运行过程：平台「运行记录」页有指标与逐步时间线；同一智能体可在 **Playground** 里对话调试（流式文本 + 步骤折叠）。发布后的智能体点 **使用** 进入对话页（`/agents/{id}/chat`）：逐步过程、Markdown 回答、敏感操作就地审批，刷新后对话仍在。
+查看运行过程：平台「运行记录」页有指标与逐步时间线（模型调用的思考内容在步骤里展开查看）。
+
+对话：智能体卡片上点 **使用 / 调试** 打开对话弹窗，目标可选生产版本 / 草稿 / 历史版本；回答流式输出，思考过程与每一步工具调用可展开，敏感操作就地审批。**全屏打开**进入对话页（`/agents/{id}/chat`），刷新后对话仍在。历史对话集中在「**会话记录**」页：按智能体筛选、按标题或消息搜索、回看完整过程（含思考），可从任一段**继续对话**；删除会话只隐藏对话，运行记录保留。
 
 查看 trace：打开 http://localhost:6006（Arize Phoenix，无需登录），项目 `agent-base` 下每次运行一条 trace（含模型调用、工具执行与每个持久化步骤的 span），可按属性 `run.id` 检索。导出默认开启；要关闭，在 `.env` 设 `OTLP_TRACES_ENDPOINT=`（空串）后 `docker compose up -d worker`。导出失败只记日志，不影响运行。
+
+**API 接入**：智能体卡片点 **API key** 签发 key 后，带 `Authorization: Bearer <key>` 调 `POST /v1/agents/{id}/runs` 发起运行，`GET /v1/runs/{id}` 轮询结果或 `GET /v1/runs/{id}/events` 订阅 SSE 增量。鉴权、参数、错误码与 curl / Node / Python 示例见 [`apps/web/docs/api.md`](apps/web/docs/api.md)；平台内也有 **API 接入文档** 页（`/docs/api`，从 API key 弹窗进入）。
 
 ## 本地开发
 

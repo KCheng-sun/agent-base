@@ -21,5 +21,23 @@ describe("buildSystemPrompt", () => {
     ]);
     expect(prompt.indexOf("A 正文")).toBeGreaterThan(-1);
     expect(prompt.indexOf("B 正文")).toBeGreaterThan(prompt.indexOf("A 正文"));
+    expect(prompt).not.toContain("read_skill_attachment");
+  });
+
+  it("含附件的 skill 披露附件路径清单与内置工具名，兼容无附件的旧快照", () => {
+    const prompt = buildSystemPrompt("base", [
+      {
+        name: "copy-humanizer",
+        body: "# 正文",
+        attachments: [
+          { filename: "references/banned-words.md", contentType: "text/markdown", size: 120 },
+          { filename: "references/examples.md", contentType: "text/markdown", size: 240 },
+        ],
+      },
+      { name: "plain", body: "# 普通" },
+    ]);
+    expect(prompt).toContain("read_skill_attachment");
+    expect(prompt).toContain("references/banned-words.md");
+    expect(prompt).toContain("references/examples.md");
   });
 });

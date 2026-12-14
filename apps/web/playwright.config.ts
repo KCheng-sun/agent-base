@@ -19,7 +19,7 @@ function freePort(): Promise<number> {
   });
 }
 // worker 内部事件流端口/令牌（e2e 专用，playground.spec.ts 启动真实 worker 进程）
-const E2E_WORKER_PORT = 9101;
+const E2E_WORKER_PORT = Number(process.env.E2E_WORKER_PORT ?? 9101);
 const E2E_WORKER_TOKEN = "e2e-internal-token";
 const PORT = Number(process.env.E2E_PORT ?? (await freePort()));
 // 每个 worker 进程会重新 import 本配置：把选定端口写回环境变量，保证 baseURL 与 webServer 一致

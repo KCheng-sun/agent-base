@@ -116,6 +116,7 @@ export const agents = pgTable("agents", {
   policy: jsonb().notNull().$type<Record<string, unknown>>(),
   production_version_id: uuid(), // 与 agent_versions 互相引用，不加外键
   api_key_hash: text().unique(),
+  api_key_enc: text(), // MASTER_KEY 加密的 key 原文，登录后可再次查看；鉴权仍比对 api_key_hash
   deleted_at: timestamp({ withTimezone: true }),
   created_at: ts(),
   updated_at: ts(),
@@ -152,13 +153,23 @@ export const agent_versions = pgTable(
   (t) => [uniqueIndex("agent_versions_agent_version_unique").on(t.agent_id, t.version)],
 );
 
-export const conversations = pgTable("conversations", {
-  id: text().primaryKey(), // session_id
-  agent_id: uuid().notNull(),
-  messages: jsonb().notNull().default([]).$type<Array<{ role: string; content: unknown }>>(),
-  created_at: ts(),
-  updated_at: ts(),
-});
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: text().primaryKey(), // session_id
+    agent_id: uuid().notNull(),
+    messages: jsonb().notNull().default([]).$type<Array<{ role: string; content: unknown }>>(),
+    title: text().notNull().default(""), // 默认取首条消息前缀
+    mode: text().notNull().default("chat"),
+    deleted_at: timestamp({ withTimezone: true }), // 软删除：会话列表不再出现，runs 保留
+    created_at: ts(),
+    updated_at: ts(), // 最近活跃时间
+  },
+  (t) => [
+    check("conversations_mode_check", sql`${t.mode} in ('chat','playground')`),
+    index("conversations_agent_updated_idx").on(t.agent_id, t.updated_at),
+  ],
+);
 
 export const runs = pgTable(
   "runs",

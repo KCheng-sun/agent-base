@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import type { ChatTarget } from "@/lib/chat-model";
 import { db } from "./db";
-import { agents, run_steps, runs } from "@agent-base/db/schema";
+import { agents, conversations, run_steps, runs } from "@agent-base/db/schema";
 import { resolveRunTarget } from "./invocation";
+import { touchSession } from "./sessions";
 
 export interface RunListItem {
   id: string;
@@ -218,66 +220,62 @@ export async function rejectRun(runId: string): Promise<void | null> {
   return rows.length === 0 ? null : undefined;
 }
 
-/** 聊天页发起：绑定当前生产版本，mode 固定 chat。 */
-export async function startChatRun(input: { agentId: string; message: string; sessionId?: string }): Promise<{ runId: string } | { error: "agent_not_found" | "no_version" }> {
-  const target = await resolveRunTarget(input.agentId);
-  if (!target) return { error: "agent_not_found" };
-  if ("error" in target) return { error: "no_version" };
-  const [row] = await db
-    .insert(runs)
-    .values({
-      agent_id: input.agentId,
-      agent_version_id: target.versionId,
-      mode: "chat",
-      status: "queued",
-      session_id: input.sessionId ?? null,
-      policy: target.policy,
-      input: input.message,
-    })
-    .returning({ id: runs.id });
-  return { runId: row!.id };
-}
+/** 对话发起的目标：生产版本（缺省，mode = chat）；草稿或指定版本是调试（mode = playground，不计入正式指标）。 */
+export type { ChatTarget } from "@/lib/chat-model";
+export type StartChatRunError = "agent_not_found" | "no_version" | "version_not_found" | "session_mismatch";
 
-/** Playground 发起：草稿写即时快照，指定版本钉住 version；mode 固定 playground。 */
-export async function startPlaygroundRun(input: {
+export async function startChatRun(input: {
   agentId: string;
   message: string;
   sessionId?: string;
-  version?: number;
-}): Promise<{ runId: string } | { error: "agent_not_found" | "version_not_found" }> {
-  const { buildAgentConfig, listVersions } = await import("./agents");
-  if (input.version === undefined) {
-    const snapshot = await buildAgentConfig(input.agentId);
+  target?: ChatTarget;
+}): Promise<{ runId: string } | { error: StartChatRunError }> {
+  const { agentId, target = "production" } = input;
+  const sessionId = input.sessionId ?? null;
+  // 会话 id 来自客户端：已存在的会话必须属于该智能体，否则运行会记到别的智能体的对话里
+  if (sessionId) {
+    const [owner] = await db.select({ agentId: conversations.agent_id }).from(conversations).where(eq(conversations.id, sessionId)).limit(1);
+    if (owner && owner.agentId !== agentId) return { error: "session_mismatch" };
+  }
+  // 带会话的运行：建 / 更新会话记录（标题取首条消息）
+  const touch = (mode: "chat" | "playground") =>
+    input.sessionId ? touchSession({ sessionId: input.sessionId, agentId, message: input.message, mode }) : Promise.resolve();
+  if (target === "draft") {
+    // 草稿写即时快照：运行按发起那一刻的草稿执行
+    const { buildAgentConfig } = await import("./agents");
+    const snapshot = await buildAgentConfig(agentId);
     if (!snapshot) return { error: "agent_not_found" };
     const [row] = await db
       .insert(runs)
       .values({
-        agent_id: input.agentId,
+        agent_id: agentId,
         snapshot,
         mode: "playground",
         status: "queued",
-        session_id: input.sessionId ?? null,
+        session_id: sessionId,
         policy: (snapshot.policy ?? {}) as Record<string, unknown>,
         input: input.message,
       })
       .returning({ id: runs.id });
+    await touch("playground");
     return { runId: row!.id };
   }
-  const versions = await listVersions(input.agentId);
-  if (versions.length === 0) return { error: "agent_not_found" };
-  const target = versions.find((v) => v.version === input.version);
-  if (!target) return { error: "version_not_found" };
+  const version = typeof target === "number" ? target : undefined;
+  const resolved = await resolveRunTarget(agentId, version);
+  if (!resolved) return { error: "agent_not_found" };
+  if ("error" in resolved) return { error: resolved.error };
   const [row] = await db
     .insert(runs)
     .values({
-      agent_id: input.agentId,
-      agent_version_id: target.id,
-      mode: "playground",
+      agent_id: agentId,
+      agent_version_id: resolved.versionId,
+      mode: version === undefined ? "chat" : "playground",
       status: "queued",
-      session_id: input.sessionId ?? null,
-      policy: target.config.policy,
+      session_id: sessionId,
+      policy: resolved.policy,
       input: input.message,
     })
     .returning({ id: runs.id });
+  await touch(version === undefined ? "chat" : "playground");
   return { runId: row!.id };
 }

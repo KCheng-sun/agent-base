@@ -5,13 +5,17 @@ import {
   decideApproval,
   isTerminalStatus,
   newAssistant,
+  isThinking,
   processItems,
   processSummary,
+  reasoningOf,
+  resetLive,
   runningLabel,
   runsToMessages,
   triggersRefresh,
   type ChatRun,
   type AssistantState,
+  type ChatRunDetail,
   type ChatStep,
 } from "../src/lib/chat-model";
 
@@ -135,6 +139,30 @@ describe("processSummary / runningLabel", () => {
     );
     expect(runningLabel(withTool)).toBe("调用工具 refund_api…");
   });
+
+  it("工具已返回后不再显示「调用工具」：正文在输出显示「正在回答…」，否则回到「思考中…」", () => {
+    const toolDone = processItems(
+      [
+        step(1, "model_call", { output: { content: "", toolCalls: [] } }),
+        step(2, "tool_call", { input: { name: "refund_api", args: {} }, output: null }),
+        step(3, "tool_result", { input: { name: "refund_api", args: {} }, output: "ok", durationMs: 250 }),
+      ],
+      { status: "running", failureReason: null },
+    );
+    expect(runningLabel(toolDone, true)).toBe("正在回答…");
+    expect(runningLabel(toolDone)).toBe("思考中…");
+  });
+
+  it("工具还在执行：之前的旁白不改变状态，仍显示「调用工具」", () => {
+    const inFlight = processItems(
+      [
+        step(1, "model_call", { output: { content: "", toolCalls: [] } }),
+        step(2, "tool_call", { input: { name: "refund_api", args: {} }, output: null }),
+      ],
+      { status: "running", failureReason: null },
+    );
+    expect(runningLabel(inFlight, true)).toBe("调用工具 refund_api…");
+  });
 });
 
 function run(id: string, status: string, extra: Partial<ChatRun> = {}): ChatRun {
@@ -252,5 +280,70 @@ describe("triggersRefresh / isTerminalStatus", () => {
     expect(isTerminalStatus("succeeded")).toBe(true);
     expect(isTerminalStatus("failed")).toBe(true);
     expect(["queued", "running", "waiting_approval"].map(isTerminalStatus)).toEqual([false, false, false]);
+  });
+});
+
+describe("流式：思考增量与多轮正文", () => {
+  const detailDone = (finalOutput: string, reasoning: string[] = []): ChatRunDetail => ({
+    run: { id: "r1", status: "succeeded", input: "q", finalOutput, failureReason: null, createdAt: "2026-12-12T00:00:00Z", pendingApproval: null },
+    steps: reasoning.map((r, i) => step(i + 1, "model_call", { output: { content: "", toolCalls: [], reasoning: r } })),
+  });
+  const ev = (s: AssistantState, event: string, data: Record<string, unknown>) => applyRunEvent(s, { event, data }).state;
+
+  it("reasoning_delta 累积；思考中（有思考、没正文）展开，同轮正文到达后折叠", () => {
+    let s = ev(newAssistant("r1"), "reasoning_delta", { text: "先想", turn: 1 });
+    s = ev(s, "reasoning_delta", { text: "一想", turn: 1 });
+    expect(s.liveReasoning).toBe("先想一想");
+    expect(reasoningOf(s)).toBe("先想一想");
+    expect(isThinking(s)).toBe(true);
+    s = ev(s, "delta", { text: "答案", turn: 1 });
+    expect(isThinking(s)).toBe(false);
+    expect(s.text).toBe("答案");
+  });
+
+  it("多轮：轮次变化时上一轮的旁白不混入正文；思考跨轮累计；终态后以详情为准且不重复", () => {
+    let s = ev(newAssistant("r1"), "reasoning_delta", { text: "A想", turn: 1 });
+    s = ev(s, "delta", { text: "我先查一下", turn: 1 });
+    s = ev(s, "reasoning_delta", { text: "B想", turn: 2 });
+    expect(isThinking(s)).toBe(true);
+    expect(s.liveText).toBe("");
+    s = ev(s, "delta", { text: "最终", turn: 2 });
+    s = ev(s, "delta", { text: "回答", turn: 2 });
+    expect(s.text).toBe("最终回答");
+    expect(reasoningOf(s)).toBe("A想\n\nB想");
+
+    s = applyRunDetail(s, detailDone("最终回答", ["A想", "B想"]));
+    expect(s.text).toBe("最终回答");
+    expect(reasoningOf(s)).toBe("A想\n\nB想");
+    expect(isThinking(s)).toBe(false);
+  });
+
+  it("工具开始执行后思考区折叠（没有正文也一样）", () => {
+    let s = ev(newAssistant("r1"), "reasoning_delta", { text: "想", turn: 1 });
+    expect(isThinking(s)).toBe(true);
+    s = ev(s, "step", { seq: 2, type: "tool_call" });
+    expect(isThinking(s)).toBe(false);
+  });
+
+  it("没收到实时增量的运行（刷新后重连、别的进程执行）：终稿兼容补发即为正文", () => {
+    let s = ev(newAssistant("r1"), "delta", { text: "整段" });
+    expect(s.text).toBe("整段");
+    s = applyRunDetail(s, detailDone("整段"));
+    expect(s.text).toBe("整段");
+  });
+
+  it("重连前清空实时缓冲（新流会从头补发）；已完成的回答不动", () => {
+    let s = ev(newAssistant("r1"), "delta", { text: "半截", turn: 1 });
+    s = resetLive(s);
+    expect(s).toMatchObject({ liveText: "", liveTurn: null, liveReasoning: "", streamed: false, text: "" });
+    s = ev(s, "delta", { text: "半截", turn: 1 });
+    expect(s.text).toBe("半截");
+    expect(resetLive(applyRunDetail(newAssistant("r2"), detailDone("定稿"))).text).toBe("定稿");
+  });
+
+  it("历史步骤里的 reasoning 还原为思考过程；processItems 的思考项带 reasoning", () => {
+    const s = applyRunDetail(newAssistant("r1"), detailDone("答", ["想一想"]));
+    expect(reasoningOf(s)).toBe("想一想");
+    expect(processItems(s.steps, { status: "succeeded", failureReason: null })[0]).toMatchObject({ kind: "model", reasoning: "想一想" });
   });
 });

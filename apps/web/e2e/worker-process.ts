@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
 /** 与 playwright.config.ts 里 webServer 代理目标一致 */
-export const E2E_WORKER_PORT = 9101;
+export const E2E_WORKER_PORT = Number(process.env.E2E_WORKER_PORT ?? 9101);
 export const E2E_WORKER_TOKEN = "e2e-internal-token";
 export const E2E_WORKER_HEALTH = `http://127.0.0.1:${E2E_WORKER_PORT}/internal/health`;
 

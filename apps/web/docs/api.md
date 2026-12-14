@@ -1,0 +1,147 @@
+# API 接入文档
+
+用智能体的 API key 从外部系统发起运行、取回结果。所有接口都是 JSON over HTTP，流式结果走标准 SSE。
+
+- 接口地址：`https://<你的部署域名>`（本地调试时形如 `http://localhost:3000`），下文记作 `{BASE}`。
+- 智能体 ID：智能体详情页网址 `/agents/{agent_id}` 里的那段。
+- API key：智能体卡片「API key」→「签发」。重置后旧 key 立即失效。
+
+## 1. 鉴权
+
+每个请求都带请求头：
+
+```
+Authorization: Bearer <API_KEY>
+```
+
+key 无效返回 `401`；key 有效但运行不属于该智能体返回 `404`（不暴露他人的运行）。
+
+## 2. 发起运行
+
+```
+POST {BASE}/v1/agents/{agent_id}/runs
+Content-Type: application/json
+```
+
+请求体：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `message` | string | 是 | 用户消息，不能为空 |
+| `session_id` | string | 否 | 会话 ID；同一 ID 的多次运行共享上下文（不传则每次都是新会话） |
+| `version` | number | 否 | 指定已发布的版本号；不传用最新发布版本（生产） |
+
+成功返回 `201`：
+
+```json
+{ "run_id": "3f0c…" }
+```
+
+错误：`400` 请求体不是 JSON 或 `message` 为空；`401` key 无效；`404` 智能体或指定版本不存在；`409` 智能体还没有已发布版本。
+
+## 3. 查询结果
+
+```
+GET {BASE}/v1/runs/{run_id}
+```
+
+```json
+{
+  "status": "succeeded",
+  "final_output": "处理结果正文……",
+  "failure_reason": null,
+  "step_count": 7,
+  "tokens": { "input": 1234, "output": 567 }
+}
+```
+
+`status` 取值：`queued`（排队）→ `running`（执行中）→ `succeeded` / `failed`；敏感工具等待人工审批时为 `waiting_approval`，批准后继续。建议每 1～2 秒轮询一次，直到进入 `succeeded` / `failed`；失败时看 `failure_reason`。
+
+## 4. 订阅事件流（可选）
+
+```
+GET {BASE}/v1/runs/{run_id}/events
+Accept: text/event-stream
+```
+
+SSE 事件（`event:` 名 + JSON `data:`）：
+
+| event | data | 含义 |
+| --- | --- | --- |
+| `step` | `{ "seq": 2, "type": "tool_call" }` | 一个步骤已落库：`model_call` / `tool_call` / `tool_result` / `final` 等 |
+| `reasoning_delta` | `{ "text": "…", "turn": 1 }` | 思考过程增量 |
+| `delta` | `{ "text": "…", "turn": 1 }` | 回答正文增量 |
+| `status` | `{ "status": "succeeded" }` | 运行状态变化 |
+
+连接时先补发已有的步骤与当前状态，然后实时推送；运行进入 `succeeded` / `failed` 后服务端主动关流。只需要最终结果的话，用第 3 节轮询即可。
+
+## 5. 示例
+
+### curl
+
+```bash
+# 发起运行
+curl -X POST {BASE}/v1/agents/{agent_id}/runs \
+  -H "Authorization: Bearer <API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "帮我查一下今天的天气"}'
+# → {"run_id": "…"}
+
+# 轮询结果
+curl {BASE}/v1/runs/{run_id} -H "Authorization: Bearer <API_KEY>"
+```
+
+### Node.js（18+，fetch + SSE）
+
+```js
+const BASE = process.env.AGENT_BASE_URL;
+const KEY = process.env.AGENT_API_KEY;
+const AGENT_ID = process.env.AGENT_ID;
+
+const created = await fetch(`${BASE}/v1/agents/${AGENT_ID}/runs`, {
+  method: "POST",
+  headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
+  body: JSON.stringify({ message: "帮我查一下今天的天气" }),
+}).then((r) => r.json());
+const runId = created.run_id;
+
+const res = await fetch(`${BASE}/v1/runs/${runId}/events`, { headers: { authorization: `Bearer ${KEY}` } });
+let answer = "";
+for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+  for (const line of chunk.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const event = JSON.parse(line.slice(5));
+    if (event.text) answer += event.text; // delta / reasoning_delta
+    if (event.status === "succeeded" || event.status === "failed") console.log(answer, event.status);
+  }
+}
+```
+
+### Python（requests）
+
+```python
+import os, time, requests
+
+BASE, KEY, AGENT_ID = os.environ["AGENT_BASE_URL"], os.environ["AGENT_API_KEY"], os.environ["AGENT_ID"]
+headers = {"Authorization": f"Bearer {KEY}"}
+
+run_id = requests.post(
+    f"{BASE}/v1/agents/{AGENT_ID}/runs",
+    headers={**headers, "Content-Type": "application/json"},
+    json={"message": "帮我查一下今天的天气"},
+).json()["run_id"]
+
+while True:
+    run = requests.get(f"{BASE}/v1/runs/{run_id}", headers=headers).json()
+    if run["status"] in ("succeeded", "failed"):
+        break
+    time.sleep(1.5)
+print(run["final_output"] or run["failure_reason"])
+```
+
+## 6. 常见问题
+
+- **401**：key 错了、已被重置，或忘了 `Bearer ` 前缀。
+- **409**：智能体还没发布，先在页面上「发布」。
+- **一直 `waiting_approval`**：智能体挂了敏感工具，需要在「运行记录」里批准或拒绝。
+- **超时**：单次运行受智能体策略限制（步数、总时长、工具时长），超时以 `failed` 结束，`failure_reason` 有原因。

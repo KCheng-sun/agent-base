@@ -5,7 +5,6 @@ import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getAgent, listVersions } from "@/lib/server/agents";
@@ -13,7 +12,7 @@ import { listProviders } from "@/lib/server/model-providers";
 import { listTools } from "@/lib/server/tools";
 import { listSkills } from "@/lib/server/skills";
 import { AgentEditForm } from "./agent-edit-form";
-import { ApiKeyButton, PublishButton, RollbackButton } from "./agent-version-actions";
+import { RollbackButton } from "./agent-version-actions";
 
 export const metadata: Metadata = { title: "智能体 · Agent Base" };
 
@@ -60,24 +59,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
         skills={skills.map((s) => ({ id: s.id, name: s.name }))}
       />
       <section className="grid gap-4">
-        <SectionTitle>API key</SectionTitle>
-        <p className="text-sm text-muted-foreground">
-          {agent.hasApiKey ? "已设置。重置后旧 key 立即失效，外部调用默认打生产版本。" : "未设置。签发后外部可用 key 调用生产版本。"}
-        </p>
-        <ApiKeyButton agentId={agent.id} hasApiKey={agent.hasApiKey} />
-      </section>
-      <section className="grid gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <SectionTitle>版本</SectionTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            <PublishButton agentId={agent.id} />
-            {agent.productionVersionId ? (
-              <Button asChild variant="outline">
-                <Link href={`/agents/${agent.id}/chat`}>使用</Link>
-              </Button>
-            ) : null}
-          </div>
-        </div>
+        <SectionTitle>版本</SectionTitle>
         {versions.length === 0 ? <p className="text-sm text-muted-foreground">从未发布。</p> : null}
         {versions.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0">

@@ -132,7 +132,7 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   await expect(page.getByRole("link", { name: "退款客服" })).toHaveCount(2);
   await expect(page.getByText("timeout")).toBeVisible();
   await expect(row("API 调用")).toHaveCount(1);
-  await expect(row("Playground")).toHaveCount(1);
+  await expect(row("调试")).toHaveCount(1);
 
   // 筛选 状态=失败：只剩 playground 的失败运行（统一下拉：点开触发器再选项）
   await page.getByLabel("状态").click();
@@ -140,10 +140,18 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   await page.getByRole("button", { name: "筛选" }).click();
   await expect(page).toHaveURL(/status=failed/);
   await expect(row("API 调用")).toHaveCount(0);
-  await expect(row("Playground").getByRole("link", { name: "退款客服" })).toBeVisible();
+  await expect(row("调试").getByRole("link", { name: "退款客服" })).toBeVisible();
 
-  // 回到全部
+  // 回到全部。再次展开时，列表从触发器下方弹出，不遮挡触发器本身
   await page.getByLabel("状态").click();
+  const popup = page.getByRole("listbox");
+  await expect(popup).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [t, p] = await Promise.all([page.getByLabel("状态").boundingBox(), popup.boundingBox()]);
+      return p!.y - (t!.y + t!.height);
+    })
+    .toBeGreaterThanOrEqual(0);
   await page.getByRole("option", { name: "全部" }).click();
   await page.getByRole("button", { name: "筛选" }).click();
   await expect(row("API 调用")).toHaveCount(1);
@@ -166,11 +174,85 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   await expect(toolCall.getByText(/refund_api/)).toBeVisible();
 });
 
+test("筛选：起止日期用日历弹层选择；选今天，今天的运行仍在列表里；可清除", async ({ page }) => {
+  await loginAs(page);
+  await seedRuns();
+  await page.getByRole("link", { name: "运行记录" }).click();
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible({ timeout: 60_000 });
+  const row = (text: string) => page.getByRole("row").filter({ hasText: text });
+
+  const today = new Date();
+  const iso = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+
+  // 开始日期点日历里的今天；结束日期用底栏的「今天」快捷键
+  await page.getByLabel("开始日期").click();
+  const picker = page.getByRole("dialog");
+  await expect(picker).toBeVisible();
+  await picker.locator("td[data-today] button").click();
+  await expect(picker).toBeHidden();
+  await expect(page.getByLabel("开始日期")).toHaveText(iso.replaceAll("-", "/"));
+  await page.getByLabel("结束日期").click();
+  await page.getByRole("dialog").getByRole("button", { name: "今天", exact: true }).click();
+  await expect(page.getByLabel("结束日期")).toHaveText(iso.replaceAll("-", "/"));
+  await page.getByRole("button", { name: "筛选" }).click();
+  await expect
+    .poll(() => {
+      const url = new URL(page.url());
+      return [url.searchParams.get("from"), url.searchParams.get("to")];
+    })
+    .toEqual([iso, iso]);
+  await expect(row("API 调用")).toHaveCount(1);
+  await expect(row("调试")).toHaveCount(1);
+
+  // 清除：弹层里的「清除」把日期清空，提交后不再带该参数
+  await page.getByLabel("开始日期").click();
+  await page.getByRole("dialog").getByRole("button", { name: "清除" }).click();
+  await expect(page.getByLabel("开始日期")).toHaveText("选择日期");
+  await page.getByRole("button", { name: "筛选" }).click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.has("from"))
+    .toBe(false);
+  await expect(row("API 调用")).toHaveCount(1);
+});
+
 test("运行详情：失败的运行用醒目提示说明原因，步骤类型为中文", async ({ page }) => {
   await loginAs(page);
   const { failedRunId } = await seedRuns();
   await page.goto(`/runs/${failedRunId}`);
-  await expect(page.getByRole("heading", { name: /退款客服 · Playground/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: /退款客服 · 调试/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("[data-slot=badge]").filter({ hasText: "失败" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "运行失败" })).toContainText("timeout");
+});
+
+test("运行详情：模型调用步骤展开可查看完整思考内容", async ({ page }) => {
+  await loginAs(page);
+  const agentId = randomUUID();
+  const providerId = randomUUID();
+  const runId = randomUUID();
+  const reasoning = "用户要退款，先调 refund_api 查订单，再根据结果回答。";
+  await db.execute(
+    sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, 'p-e2e', 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, '[]'::jsonb)`,
+  );
+  await db.execute(
+    sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '退款客服', ${providerId}::uuid, 'chat', '{}'::jsonb)`,
+  );
+  await db.execute(
+    sql`insert into runs (id, agent_id, mode, status, policy, input, final_output, token_usage, finished_at)
+        values (${runId}::uuid, ${agentId}::uuid, 'chat', 'succeeded', '{}'::jsonb, '帮我退款', '退款已完成。', '{"totalTokens": 45}'::jsonb, now())`,
+  );
+  await db.execute(
+    sql`insert into run_steps (run_id, seq, type, started_at, duration_ms, tokens, model, input, output)
+        values (${runId}::uuid, 1, 'model_call', now(), 100, '{"promptTokens": 10, "completionTokens": 5, "totalTokens": 15}'::jsonb, 'chat', '{"messages": []}'::jsonb, ${JSON.stringify({ reasoning, content: "" })}::jsonb),
+               (${runId}::uuid, 2, 'final', now(), 30, '{"totalTokens": 5}'::jsonb, 'chat', '{"messages": []}'::jsonb, '{"content": "退款已完成。"}'::jsonb)`,
+  );
+
+  await page.goto(`/runs/${runId}`);
+  const timeline = page.getByRole("region", { name: "步骤时间线" });
+  const model = timeline.locator('details[data-step-type="model_call"]');
+  await expect(model).toBeVisible({ timeout: 60_000 });
+  await model.locator("summary").click();
+  await expect(model.locator("[data-reasoning]")).toHaveText(new RegExp(reasoning));
+  // 没有思考内容的步骤（最终输出）不出现思考区块
+  await expect(timeline.locator('details[data-step-type="final"] [data-reasoning]')).toHaveCount(0);
 });

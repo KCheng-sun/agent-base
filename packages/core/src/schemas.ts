@@ -41,7 +41,14 @@ export const httpToolCreateSchema = z.object({
   sensitive: z.boolean().default(false),
 });
 
-export const httpToolUpdateSchema = httpToolCreateSchema.partial();
+export const headersPatchSchema = z.object({
+  set: z.record(z.string().min(1), z.string()).optional(),
+  remove: z.array(z.string().min(1)).optional(),
+});
+
+export const httpToolUpdateSchema = httpToolCreateSchema.partial().extend({
+  headersPatch: headersPatchSchema.optional(),
+});
 
 /** skill：平台共享库，任何登录用户可读写。 */
 export const skillCreateSchema = z.object({

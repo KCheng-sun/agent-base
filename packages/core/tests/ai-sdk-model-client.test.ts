@@ -97,3 +97,56 @@ describe("AiSdkModelClient", () => {
     await expect(p).rejects.toThrow(/kaboom-detail/);
   });
 });
+
+describe("流式（streamText）", () => {
+  it("请求带 stream:true，思考与正文逐块回调且发生在 complete 返回之前，最终值拼接完整", async () => {
+    await stub.setScript([text("你好，世界", { reasoning: "先想想", chunkSize: 3 })]);
+    const seen: string[] = [];
+    let returned = false;
+    const turn = await new AiSdkModelClient().complete({
+      model,
+      messages: [{ role: "user", content: "hi" }],
+      tools: [],
+      onTextDelta: (chunk) => seen.push(`text:${chunk}@${returned}`),
+      onReasoningDelta: (chunk) => seen.push(`reasoning:${chunk}@${returned}`),
+    });
+    expect(stub.requests()[0]!.body.stream).toBe(true);
+    expect(seen).toEqual(["reasoning:先想想@false", "text:你好，@false", "text:世界@false"]);
+    expect(turn).toEqual({
+      content: "你好，世界",
+      reasoning: "先想想",
+      toolCalls: [],
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      finishReason: "stop",
+    });
+  });
+
+  it("流式下工具调用照常解析", async () => {
+    await stub.setScript([toolCalls([{ name: "get_order", args: { order_id: 7 } }])]);
+    const turn = await new AiSdkModelClient().complete({ model, messages: [{ role: "user", content: "查订单 7" }], tools: TOOLS });
+    expect(turn.finishReason).toBe("tool_calls");
+    expect(turn.toolCalls).toEqual([expect.objectContaining({ name: "get_order", args: { order_id: 7 }, rawArgs: JSON.stringify({ order_id: 7 }) })]);
+    expect(turn.reasoning).toBeUndefined();
+  });
+
+  it("流中途断开 → ModelError（可重试）", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"半"},"finish_reason":null}]}\n\n');
+      setTimeout(() => res.destroy(), 20);
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = server.address() as { port: number };
+      await expect(
+        new AiSdkModelClient().complete({
+          model: { ...model, provider: { ...provider, baseUrl: `http://127.0.0.1:${port}/v1` } },
+          messages: [{ role: "user", content: "x" }],
+          tools: [],
+        }),
+      ).rejects.toMatchObject({ name: "ModelError", retryable: true });
+    } finally {
+      server.close();
+    }
+  });
+});

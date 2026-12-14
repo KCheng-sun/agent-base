@@ -163,3 +163,52 @@ describe("会话历史注入", () => {
     expect(msgs[3]!.content).toBe("我叫什么？");
   });
 });
+
+describe("流式回调与思考落库", () => {
+  it("每次模型调用先回调 onModelTurnStart(轮次)，增量回调透传，model_call 步骤 output 含 reasoning", async () => {
+    const executor = new FakeToolExecutor([{ result: { ok: true, content: "订单状态：已发货" } }]);
+    const modelClient = new FakeModelClient([
+      turn({ toolCalls: [toolCall("get_order", { order_id: "1" })], finishReason: "tool_calls", reasoning: "先查订单" }),
+      turn({ content: "订单已发货。", reasoning: "组织回答" }),
+    ]);
+    const store = new InMemoryRunStore();
+    const events: string[] = [];
+    const outcome = await runAgentLoop({
+      model,
+      systemPrompt: "你是退款专员。",
+      userMessage: "帮我查订单",
+      tools: [orderTool],
+      policy,
+      modelClient,
+      toolExecutor: executor,
+      store,
+      onModelTurnStart: (turnNo) => events.push(`turn-start:${turnNo}`),
+      onTextDelta: (chunk) => events.push(`text:${chunk}`),
+      onReasoningDelta: (chunk) => events.push(`reasoning:${chunk}`),
+    });
+    expect(outcome.status).toBe("succeeded");
+    expect(events.slice(0, 5)).toEqual(["turn-start:1", "text:a", "reasoning:先查订单", "turn-start:2", "text:a"]);
+    const modelCalls = outcome.steps.filter((s) => s.type === "model_call");
+    expect(modelCalls.map((s) => s.output)).toEqual([
+      { content: "", toolCalls: [expect.objectContaining({ name: "get_order", args: { order_id: "1" } })], reasoning: "先查订单" },
+      { content: "订单已发货。", toolCalls: [], reasoning: "组织回答" },
+    ]);
+  });
+
+  it("模型没有返回 reasoning 时 output 不带 reasoning 键，也不触发思考回调", async () => {
+    const reasoning: string[] = [];
+    const outcome = await runAgentLoop({
+      model,
+      systemPrompt: "s",
+      userMessage: "u",
+      tools: [],
+      policy,
+      modelClient: new FakeModelClient([turn({ content: "直接回答" })]),
+      toolExecutor: new FakeToolExecutor([]),
+      store: new InMemoryRunStore(),
+      onReasoningDelta: (chunk) => reasoning.push(chunk),
+    });
+    expect(outcome.steps[0]!.output).toEqual({ content: "直接回答", toolCalls: [] });
+    expect(reasoning).toEqual([]);
+  });
+});

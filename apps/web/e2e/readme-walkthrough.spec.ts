@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { expect, test, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
@@ -7,6 +6,7 @@ import { startWorker, stopWorker } from "./worker-process";
 import { resetDb } from "../tests/setup";
 import { createCipher } from "@agent-base/core";
 import { loadDotEnv } from "./env";
+import { sseCompletion } from "./stub-chat";
 
 loadDotEnv();
 const db = createDb(process.env.TEST_DATABASE_URL!);
@@ -14,7 +14,7 @@ const cipher = createCipher(process.env.MASTER_KEY!);
 
 const FINAL_TEXT = "你好，我是示例智能体。";
 
-// 桩模型：openai-compatible /chat/completions 固定回复
+// 桩模型：openai-compatible /chat/completions 固定回复（SSE）
 let stubServer: Server;
 let stubPort = 0;
 
@@ -25,17 +25,7 @@ test.beforeAll(async () => {
       req.on("data", (c) => (body += c));
       req.on("end", () => {
         void body;
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            id: randomUUID(),
-            object: "chat.completion",
-            created: Math.floor(Date.now() / 1000),
-            model: "chat",
-            choices: [{ index: 0, message: { role: "assistant", content: FINAL_TEXT }, finish_reason: "stop" }],
-            usage: { prompt_tokens: 5, completion_tokens: 7, total_tokens: 12 },
-          }),
-        );
+        sseCompletion(res, { content: FINAL_TEXT });
       });
       return;
     }
@@ -98,18 +88,21 @@ test("README 最短路径：种子就位 → 建供应商 → 编辑示例智能
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
 
-  // 4) 发布 v1
-  await page.getByRole("button", { name: "发布" }).first().click();
-  await expect(page.getByText("生产版本 v1")).toBeVisible({ timeout: 60_000 });
+  // 4) 回列表，在卡片上发布 v1
+  const agentId = /\/agents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
+  await page.getByRole("link", { name: "返回列表" }).click();
+  const card = page.getByRole("list", { name: "智能体列表" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "示例智能体" }) });
+  await card.getByRole("button", { name: "发布", exact: true }).click();
+  await expect(page.getByText("已发布「示例智能体」v1")).toBeVisible({ timeout: 60_000 });
 
-  // 5) 生成 API key（页面显示一次）
-  await page.getByRole("button", { name: /生成|签发/ }).click();
-  const keyText = await page.getByText(/^ak_/).first().textContent({ timeout: 60_000 });
+  // 5) 签发 API key（卡片弹窗，签发后显示明文）
+  await card.getByRole("button", { name: "API key", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "签发 API key" }).click();
+  const keyText = await page.getByRole("dialog").locator("code[data-api-key]").textContent({ timeout: 60_000 });
   const apiKey = (keyText ?? "").trim();
   expect(apiKey).toMatch(/^ak_/);
 
   // 6) 外部调用：POST /v1 发起运行 → 轮询 GET /v1 查询结果
-  const agentId = /\/agents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
   const startRes = await request.post(`/v1/agents/${agentId}/runs`, {
     headers: { authorization: `Bearer ${apiKey}` },
     data: { message: "你好" },

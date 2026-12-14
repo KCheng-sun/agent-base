@@ -1,14 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
-import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { resetDb } from "../tests/setup";
+import { sseCompletion } from "./stub-chat";
 
 // 对应 openspec/changes/web-ui-redesign/specs/ui-quality-gates/spec.md
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"];
 
-// 桩模型：openai-compatible /chat/completions 固定回复，用来造一条真实运行
+// 桩模型：openai-compatible /chat/completions 固定回复（SSE），用来造一条真实运行
 let stub: Server;
 let stubPort = 0;
 
@@ -17,17 +17,7 @@ test.beforeAll(async () => {
     if (req.method === "POST" && req.url === "/v1/chat/completions") {
       req.on("data", () => undefined);
       req.on("end", () => {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            id: `chatcmpl-${randomUUID()}`,
-            object: "chat.completion",
-            created: Math.floor(Date.now() / 1000),
-            model: "chat",
-            choices: [{ index: 0, message: { role: "assistant", content: "你好，我是示例智能体。" }, finish_reason: "stop" }],
-            usage: { prompt_tokens: 5, completion_tokens: 7, total_tokens: 12 },
-          }),
-        );
+        sseCompletion(res, { content: "你好，我是示例智能体。" });
       });
       return;
     }
@@ -67,7 +57,7 @@ test("登录页：axe 零违规且 main 恰一个", async ({ page }) => {
 });
 
 test("后台各页：axe 零违规且 main 恰一个", async ({ page, request }) => {
-  // dev 下串行访问 9 个页面，首次访问都要现编译：给足总预算（默认 90 秒不够）
+  // dev 下串行访问 10 个页面，首次访问都要现编译：给足总预算（默认 90 秒不够）
   test.setTimeout(180_000);
   // 造数据：供应商 → 智能体 → 发布 → API key 发起一次运行；另加一个 Skill 与一个 HTTP 工具
   const { provider } = (await request
@@ -103,7 +93,7 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page).toHaveURL(/\/agents/);
 
-  for (const path of ["/agents", `/agents/${agent.id}`, `/agents/${agent.id}/chat`, "/runs", `/runs/${runId}`, "/playground", "/skills", "/model-providers", "/tools"]) {
+  for (const path of ["/agents", `/agents/${agent.id}`, `/agents/${agent.id}/chat`, "/sessions", "/runs", `/runs/${runId}`, "/skills", "/model-providers", "/tools"]) {
     await test.step(path, async () => {
       await page.goto(path);
       // 软断言：某一页出问题时其余页面照常检查，报告里逐页列出

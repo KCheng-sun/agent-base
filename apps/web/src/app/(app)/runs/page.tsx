@@ -17,6 +17,7 @@ import { runModeLabel, runStatus } from "@/lib/ui/labels";
 import { History } from "lucide-react";
 import { listAgents } from "@/lib/server/agents";
 import { listRuns, type RunFilter } from "@/lib/server/runs";
+import { DateField } from "./date-field";
 
 export const metadata: Metadata = { title: "运行记录 · Agent Base" };
 
@@ -127,10 +128,10 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
               </Select>
             </Field>
             <Field label="开始日期" htmlFor="filter-from">
-              <Input id="filter-from" type="date" name="from" defaultValue={one("from") ?? ""} />
+              <DateField id="filter-from" name="from" defaultValue={one("from")} />
             </Field>
             <Field label="结束日期" htmlFor="filter-to">
-              <Input id="filter-to" type="date" name="to" defaultValue={one("to") ?? ""} />
+              <DateField id="filter-to" name="to" defaultValue={one("to")} />
             </Field>
             <Button type="submit" variant="secondary" className="col-span-2 lg:col-span-1">
               筛选

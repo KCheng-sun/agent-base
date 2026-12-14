@@ -37,7 +37,8 @@ export default async function globalSetup() {
   const storageState = await api.storageState();
 
   // 接口：没有任何路由实现 PUT，Next 先加载模块再判断方法 → 405，触发编译且不执行处理逻辑
-  await Promise.all(collect("route.ts").map((p) => api.fetch(p, { method: "PUT" })));
+  // 冷启动要编译全部路由，机器忙时 30 秒不够
+  await Promise.all(collect("route.ts").map((p) => api.fetch(p, { method: "PUT", timeout: 120_000 })));
   await api.dispose();
 
   const browser = await chromium.launch();

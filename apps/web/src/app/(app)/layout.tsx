@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="lg">
                 <Link href="/agents">
-                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground group-data-[collapsible=icon]:size-4 group-data-[collapsible=icon]:text-[10px]">
+                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground group-data-[collapsible=icon]:size-4 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:mx-auto">
                     A
                   </span>
                   <span className="font-semibold group-data-[collapsible=icon]:hidden">Agent Base</span>
@@ -40,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
+      <SidebarInset className="min-w-0">
         <div className="mx-auto w-full max-w-7xl p-6 md:p-8">{children}</div>
       </SidebarInset>
     </SidebarProvider>

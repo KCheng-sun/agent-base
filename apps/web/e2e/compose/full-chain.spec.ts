@@ -123,15 +123,18 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
   await expect(page.getByLabel("模型", { exact: true })).toHaveText("stub");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "发布" }).first().click();
-  await expect(page.getByText("生产版本 v1")).toBeVisible({ timeout: 60_000 });
+  const agentId = /\/agents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
+  await page.getByRole("link", { name: "返回列表" }).click();
+  const card = page.getByRole("list", { name: "智能体列表" }).getByRole("listitem").filter({ has: page.getByRole("link", { name: "示例智能体" }) });
+  await card.getByRole("button", { name: "发布", exact: true }).click();
+  await expect(page.getByText("已发布「示例智能体」v1")).toBeVisible({ timeout: 60_000 });
 
-  // 4) 签发 API key
-  await page.getByRole("button", { name: /签发|生成/ }).click();
-  const keyText = (await page.getByText(/^ak_/).first().textContent({ timeout: 60_000 })) ?? "";
+  // 4) 签发 API key（卡片弹窗，签发后显示明文）
+  await card.getByRole("button", { name: "API key", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "签发 API key" }).click();
+  const keyText = (await page.getByRole("dialog").locator("code[data-api-key]").textContent({ timeout: 60_000 })) ?? "";
   const apiKey = keyText.trim();
   expect(apiKey).toMatch(/^ak_/);
-  const agentId = /\/agents\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
 
   // 5) API 发起运行
   const startRes = await request.post(`/v1/agents/${agentId}/runs`, {

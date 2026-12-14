@@ -5,10 +5,11 @@ import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listProviders } from "@/lib/server/model-providers";
 import { listAgents } from "@/lib/server/agents";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Separator } from "@/components/ui/separator";
 import { Bot } from "lucide-react";
+import { AgentCardActions } from "./agent-card-actions";
 import { AgentCreateDialog } from "./agent-create-dialog";
 import { PageHeader } from "@/components/page-header";
 
@@ -16,7 +17,7 @@ export const metadata: Metadata = { title: "智能体 · Agent Base" };
 
 export const dynamic = "force-dynamic";
 
-export default async function AgentsPage() {
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ agent?: string; session?: string }> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -27,6 +28,9 @@ export default async function AgentsPage() {
     );
   }
   const [agents, providers] = await Promise.all([listAgents(), listProviders()]);
+  // 「会话记录」页的「继续对话」带 ?agent=&session= 过来：对应卡片直接打开那段对话
+  const query = await searchParams;
+  const openFor = typeof query.agent === "string" && typeof query.session === "string" && query.session ? { agentId: query.agent, sessionId: query.session } : null;
   const canCreate = providers.length > 0;
   return (
     <div className="grid gap-6">
@@ -71,16 +75,12 @@ export default async function AgentsPage() {
                   <CardAction>
                     <Badge variant={a.productionVersionId ? "success" : "secondary"}>{a.productionVersionId ? "已发布" : "草稿"}</Badge>
                   </CardAction>
+                  {/* col-span-full：标题行右侧还有徽标占的列，不跨列的话线会被挤到标题旁边 */}
+                  <Separator className="col-span-full my-1" />
                   <CardDescription className="line-clamp-2">{a.description || a.systemPrompt}</CardDescription>
                 </CardHeader>
                 <CardContent className="text-sm text-muted-foreground">模型 {a.model}</CardContent>
-                {a.productionVersionId ? (
-                  <CardFooter>
-                    <Button asChild variant="outline" size="sm">
-                      <Link href={`/agents/${a.id}/chat`}>使用</Link>
-                    </Button>
-                  </CardFooter>
-                ) : null}
+                <AgentCardActions agentId={a.id} agentName={a.name} initialSessionId={openFor?.agentId === a.id ? openFor.sessionId : null} />
               </Card>
             </li>
           ))}

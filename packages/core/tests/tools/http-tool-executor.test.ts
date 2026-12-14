@@ -129,4 +129,42 @@ describe("HttpToolExecutor", () => {
     expect(result).toEqual({ ok: false, error: expect.stringContaining("nope") });
     expect(received).toHaveLength(0);
   });
+
+  it("URL 含路径占位符：编码替换入路径，不重复出现在 query / body 中", async () => {
+    const pathTool: ToolDefinition = {
+      name: "get_user_order",
+      description: "按用户查订单",
+      inputSchema: {
+        type: "object",
+        properties: { user_id: { type: "string" }, status: { type: "string" } },
+        required: ["user_id"],
+      },
+    };
+    const executor = new HttpToolExecutor({
+      get_user_order: config(`${base}/users/{user_id}/orders`, "GET", "query"),
+    });
+    const res = await executor.execute(pathTool, { user_id: "u/1", status: "paid" }, { timeoutMs: 2000 });
+    expect(res).toEqual({ ok: true, content: "pong" });
+    expect(received[0]!.url).toBe("/users/u%2F1/orders?status=paid");
+
+    const postExec = new HttpToolExecutor({
+      get_user_order: config(`${base}/users/{user_id}/orders`, "POST", "body"),
+    });
+    const postRes = await postExec.execute(pathTool, { user_id: "u 2", status: "open" }, { timeoutMs: 2000 });
+    expect(postRes).toEqual({ ok: true, content: "pong" });
+    expect(received[1]!.url).toBe("/users/u%202/orders");
+    expect(JSON.parse(received[1]!.body)).toEqual({ status: "open" });
+  });
+
+  it("URL 路径占位符在入参中缺失时返回错误且不发请求", async () => {
+    const t: ToolDefinition = {
+      name: "get_item",
+      description: "查条目",
+      inputSchema: { type: "object", properties: { id: { type: "string" } } },
+    };
+    const executor = new HttpToolExecutor({ get_item: config(`${base}/items/{id}`, "GET", "query") });
+    const res = await executor.execute(t, {}, { timeoutMs: 2000 });
+    expect(res).toEqual({ ok: false, error: expect.stringContaining("id") });
+    expect(received).toHaveLength(0);
+  });
 });

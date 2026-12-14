@@ -70,3 +70,70 @@ describe("stub model", () => {
     expect(json.usage.total_tokens).toBe(json.usage.prompt_tokens + json.usage.completion_tokens);
   });
 });
+
+type Chunk = { choices: Array<{ delta: Record<string, unknown>; finish_reason: string | null }>; usage?: { total_tokens: number } };
+
+/** 解析 SSE 响应：返回解析后的 JSON 块与是否以 [DONE] 结尾。 */
+async function parseSse(res: Response): Promise<{ chunks: Chunk[]; done: boolean }> {
+  const raw = await res.text();
+  const datas = raw.split("\n\n").map((b) => /^data: (.*)$/m.exec(b.trim())?.[1]).filter((d): d is string => d !== undefined);
+  return { chunks: datas.filter((d) => d !== "[DONE]").map((d) => JSON.parse(d) as Chunk), done: datas.includes("[DONE]") };
+}
+
+describe("stream: true（OpenAI 分块协议）", () => {
+  it("思考增量在前、正文增量随后，末尾是 finish、usage 与 [DONE]", async () => {
+    await stub.reset();
+    await stub.setScript([text("你好，世界", { reasoning: "先想想", chunkSize: 3 })]);
+    const res = await chat({ stream: true });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const { chunks, done } = await parseSse(res);
+    expect(done).toBe(true);
+    const deltas = chunks.flatMap((c) => c.choices.map((s) => s.delta));
+    expect(deltas.filter((d) => "reasoning_content" in d).map((d) => d.reasoning_content)).toEqual(["先想想"]);
+    expect(deltas.filter((d) => typeof d.content === "string" && d.content).map((d) => d.content)).toEqual(["你好，", "世界"]);
+    expect(chunks.map((c) => c.choices[0]?.finish_reason).filter(Boolean)).toEqual(["stop"]);
+    expect(chunks.at(-1)!.usage?.total_tokens).toBe(15);
+  });
+
+  it("工具调用以 tool_calls 增量下发，finish_reason 为 tool_calls", async () => {
+    await stub.reset();
+    await stub.setScript([toolCalls([{ name: "get_order", args: { order_id: 7 } }])]);
+    const { chunks, done } = await parseSse(await chat({ stream: true }));
+    expect(done).toBe(true);
+    const calls = chunks.flatMap((c) => c.choices.flatMap((s) => (s.delta.tool_calls as Array<{ function: { name: string; arguments: string } }> | undefined) ?? []));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.function.name).toBe("get_order");
+    expect(JSON.parse(calls[0]!.function.arguments)).toEqual({ order_id: 7 });
+    expect(chunks.map((c) => c.choices[0]?.finish_reason).filter(Boolean)).toEqual(["tool_calls"]);
+  });
+
+  it("分块之间按 chunkDelayMs 间隔，正文到达早于流结束", async () => {
+    await stub.reset();
+    await stub.setScript([text("一二三四五六", { chunkSize: 2, chunkDelayMs: 60 })]);
+    const t0 = Date.now();
+    const res = await chat({ stream: true });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let firstTextAt = 0;
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      if (!firstTextAt && buf.includes("一二")) firstTextAt = Date.now() - t0;
+    }
+    const endAt = Date.now() - t0;
+    expect(firstTextAt).toBeGreaterThan(0);
+    expect(endAt).toBeGreaterThanOrEqual(firstTextAt + 100); // 其后还有 2 块 × 60ms
+    expect(buf).toContain("[DONE]");
+  });
+
+  it("错误脚本在流式请求下仍返回 JSON 错误与原状态码", async () => {
+    await stub.reset();
+    await stub.setScript([error(400, "bad")]);
+    const res = await chat({ stream: true });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).toContain("application/json");
+  });
+});

@@ -67,6 +67,11 @@ export interface LoopInput {
   /** 已批准的敏感工具调用 id（审批后恢复运行时由调用方注入，8.7/11.x）。 */
   approvedToolCallIds?: Iterable<string>;
   signal?: AbortSignal;
+  /** 每次模型调用开始时回调（轮次从 1 计，重试同一轮会再次回调），事件通道据此标出增量属于哪一轮 */
+  onModelTurnStart?: (turn: number) => void;
+  /** 模型正文 / 思考增量，原样透传给实时事件通道 */
+  onTextDelta?: (chunk: string) => void;
+  onReasoningDelta?: (chunk: string) => void;
 }
 
 export interface RunOutcome {
@@ -309,8 +314,11 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
       const startedAt = new Date();
       const t0 = Date.now();
       try {
+        input.onModelTurnStart?.(modelTurnCount + 1);
         const turn = await input.modelClient.complete({
           model: activeModel,
+          onTextDelta: input.onTextDelta,
+          onReasoningDelta: input.onReasoningDelta,
           // 请求用截断后的消息；runs.messages 始终存完整历史
           messages:
             input.contextWindow != null ? truncateMessages(messages, input.contextWindow) : messages,
@@ -326,7 +334,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
           startedAt,
           durationMs: Date.now() - t0,
           input: { messageCount: messages.length },
-          output: { content: turn.content, toolCalls: turn.toolCalls.map((c) => ({ id: c.id, name: c.name, args: c.args })) },
+          output: { content: turn.content, toolCalls: turn.toolCalls.map((c) => ({ id: c.id, name: c.name, args: c.args })), ...(turn.reasoning ? { reasoning: turn.reasoning } : {}) },
           error: null,
           tokens: turn.usage,
           model: activeModel.model,

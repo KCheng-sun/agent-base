@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { BookOpen } from "lucide-react";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { listSkills } from "@/lib/server/skills";
 import { SkillCreateDialog } from "./skill-create-dialog";
-import { SkillEditDialog } from "./skill-edit-dialog";
+import { SkillImportDialog } from "./skill-import-dialog";
 
 export const metadata: Metadata = { title: "Skill 库 · Agent Base" };
 
@@ -25,10 +28,16 @@ export default async function SkillsPage() {
     );
   }
   const skills = await listSkills();
+  const actions = (
+    <>
+      <SkillImportDialog />
+      <SkillCreateDialog />
+    </>
+  );
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-6">
       {/* 空列表时入口只在空状态里，避免同屏两个「新建 Skill」 */}
-      <PageHeader title="Skill 库" description="管理可供智能体使用的 Skill" actions={skills.length > 0 ? <SkillCreateDialog /> : undefined} />
+      <PageHeader title="Skill 库" description="管理可供智能体使用的 Skill；被智能体草稿引用的 Skill 不能删除" actions={skills.length > 0 ? actions : undefined} />
       {skills.length === 0 ? (
         <Empty className="min-h-64">
           <EmptyHeader>
@@ -36,11 +45,9 @@ export default async function SkillsPage() {
               <BookOpen />
             </EmptyMedia>
             <EmptyTitle>还没有 Skill</EmptyTitle>
-            <EmptyDescription>把常用流程写成 Skill，挂到智能体上即可复用。</EmptyDescription>
+            <EmptyDescription>把常用流程写成 Skill，或导入一个 .zip 技能包，挂到智能体上即可复用。</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <SkillCreateDialog />
-          </EmptyContent>
+          <EmptyContent className="flex-row">{actions}</EmptyContent>
         </Empty>
       ) : (
         <Card className="gap-0 overflow-hidden py-0">
@@ -56,11 +63,19 @@ export default async function SkillsPage() {
               {skills.map((s) => (
                 <TableRow key={s.id}>
                   <TableCell className="font-medium">{s.name}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {s.attachments.length > 0 ? s.attachments.map((a) => a.filename).join("、") : "—"}
-                  </TableCell>
+                  <TableCell className="text-muted-foreground">{s.attachments.length > 0 ? `${s.attachments.length} 个附件` : "—"}</TableCell>
                   <TableCell className="text-right">
-                    <SkillEditDialog skill={s} />
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" size="sm" asChild>
+                        <Link href={`/skills/${s.id}`}>编辑</Link>
+                      </Button>
+                      <DeleteConfirmDialog
+                        name={s.name}
+                        title={`删除 Skill「${s.name}」？`}
+                        description="正文与全部附件会一并删除；仍被智能体草稿引用时会被拒绝。"
+                        endpoint={`/api/skills/${s.id}`}
+                      />
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

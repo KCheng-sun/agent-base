@@ -9,3 +9,4 @@ export * from "./agent-config.ts";
 export * from "./agent-loop.ts";
 export * from "./context-truncation.ts";
 export * from "./system-prompt.ts";
+export * from "./http-tool-parser";

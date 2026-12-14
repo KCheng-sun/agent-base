@@ -23,20 +23,20 @@ Phase 1 闭环（配置 → 运行 → 追踪）已经打通，但已发布的�
 
 ### 非目标
 
-- **逐字流式输出**（迭代项 B，见第 9 节）。
-- 左侧历史会话列表、会话重命名 / 删除、分享或公开链接、匿名访问。
+- **逐字流式输出**（迭代项 B，见第 9 节）——**2026-12-12 起已实现，见第 10 节**。
+- 左侧历史会话列表与会话删除——**2026-12-12 起已实现（见第 10 节）**；会话重命名、分享或公开链接、匿名访问仍不做。
 - 其余后台页面换壳。
 - 会话按用户隔离：Phase 1 的运行与 Playground 本来就不按用户隔离，聊天页沿用现状（登录用户共享）。
 
 ### 反目标
 
 - 聊天页跑的是草稿——看起来能用，实际上线的不是它。
-- 把 Playground 删掉或改造成聊天页——调试要选草稿 / 版本，是另一个场景。
+- 把 Playground 删掉或改造成聊天页——调试要选草稿 / 版本，是另一个场景。（**2026-12-12 修订**：独立 Playground 页面已删除，调试由对话弹窗顶栏切换「草稿 / 版本」承接，见第 10 节。）
 - 引入一个要迁就其消息模型的聊天运行时，过程面板和审批卡片反而跟库较劲。
 
 ## 3. 约束
 
-- 事件流只有步骤级：`step {seq, type}`、`delta {text}`（终稿一次性下发）、`status {status}`；进入终态后流关闭；`waiting_approval` 期间流保持打开。接口 `GET /v1/runs/{id}/events` 已接受会话 Cookie。
+- 事件流只有步骤级：`step {seq, type}`、`delta {text}`（终稿一次性下发）、`status {status}`；进入终态后流关闭；`waiting_approval` 期间流保持打开。接口 `GET /v1/runs/{id}/events` 已接受会话 Cookie。（**2026-12-12 起**：`delta {text, turn}` 与 `reasoning_delta {text, turn}` 在模型生成期间逐块实时下发，终态后仍保留一次性补发。）
 - 会话历史由 worker 按 `session_id` 从同一智能体已成功的运行推导（`runner.ts`），前端只负责每次带同一个 `sessionId`。
 - `run_steps` 只有 `type` 列；步骤内容来自 `GET /api/runs/{id}`（`{run, steps}`，`run.pendingApproval.toolCalls`）。步骤形状：`model_call` 的 `output` 为 `{ content, toolCalls: [{ id, name, args }] }`；`tool_call` 的 `input` 为 `{ name, args }`、`output` 为 null；`tool_result` 的 `input` 同上，`output` 为工具结果、耗时记在这一步。
 - 敏感工具的步骤形状：触发审批时写一条 `tool_call`（`output: null`，闸门）；批准后 worker 再次领取，再写一条**同名同参**的 `tool_call`，然后 `tool_result`。拒绝则运行以 `approval_rejected` 结束，只留闸门那一条。
@@ -57,7 +57,7 @@ Phase 1 闭环（配置 → 运行 → 追踪）已经打通，但已发布的�
 
 ### 5.1 入口
 
-- 智能体详情页：版本区「发布」旁加「使用」，仅 `productionVersionId` 非空时显示，链接 `/agents/{id}/chat`。
+- 智能体详情页：版本区「发布」旁加「使用」，仅 `productionVersionId` 非空时显示，链接 `/agents/{id}/chat`。（**2026-12-12 起**：详情页不再放「使用」「发布」「API key」，这三个操作集中在列表卡片；卡片点「使用」打开模态对话弹窗，见第 10 节。）
 - 智能体列表卡片：已发布的加「使用」链接。
 
 ### 5.2 路由与页面
@@ -167,7 +167,7 @@ apps/web/src/lib/
 ## 7. 我的决定（用户可否决）
 
 - 聊天运行记为新 mode `chat`，指标与 `api` 一起算。理由：它是正式版本的真实使用，标成 `api` 会误导排查，并进 `playground` 又会漏掉真实流量。
-- 不做左侧历史会话列表：会话只靠网址保存。要做约半天，接口是按 `session_id` 聚合运行。
+- 不做左侧历史会话列表：会话只靠网址保存。要做约半天，接口是按 `session_id` 聚合运行。（**2026-12-12 已做**，见第 10 节。）
 - 独立布局不带后台顶栏，与讨论时的线框图一致。
 - 每个步骤事件触发一次详情请求，而不是扩充 SSE 的 `step` 事件：不动 worker 和事件协议，进行中也能看到工具名。
 
@@ -181,5 +181,16 @@ apps/web/src/lib/
 
 ## 9. 后续迭代
 
-- **B. 逐字流式输出**：核心循环产生文本增量 → worker 落库并经事件流下发 → 聊天页逐字追加。协议里的 `delta` 事件和 hook 的 `text` 累加逻辑已经为此留好位置；streamdown 的 `remend` 能渲染不完整的 Markdown。
-- 历史会话列表（若需要）。
+- **B. 逐字流式输出**：核心循环产生文本增量 → worker 落库并经事件流下发 → 聊天页逐字追加。协议里的 `delta` 事件和 hook 的 `text` 累加逻辑已经为此留好位置；streamdown 的 `remend` 能渲染不完整的 Markdown。——**2026-12-12 已实现**。
+- 历史会话列表（若需要）。——**2026-12-12 已实现**。
+
+## 10. 2026-12-12 修订（OpenSpec 变更 `chat-streaming-and-agent-ux`）
+
+以下结论取代上文与之冲突的描述；细节见 `openspec/changes/chat-streaming-and-agent-ux/`（proposal / specs / design）。
+
+- **真流式**：模型客户端改用 AI SDK `streamText`，worker 增加进程内实时事件总线，`GET /v1/runs/{id}/events` 在模型生成期间逐块推送 `delta {text, turn}`（正文）与 `reasoning_delta {text, turn}`（思考）；已落库步骤与状态照常推送，终态后仍对从未收到实时增量的订阅者一次性补发最终输出。
+- **思考过程**：模型返回的 reasoning（OpenAI 兼容 `reasoning_content`、Anthropic thinking 等，经 SDK 标准 `reasoning-delta`）实时展示在回答上方的「思考过程」折叠区（思考时展开、出正文后收起），并持久化在 `model_call` 步骤的 `output.reasoning`，历史会话与运行详情可回看。
+- **对话入口改为弹窗**：列表卡片「使用」（已发布，默认生产版本，`mode = chat`）或「调试」（草稿）打开大号模态对话弹窗，顶栏可切换「生产版本 / 草稿 / 任一历史版本」（后两者 `mode = playground`）。独立 Playground 页面与侧边栏项删除，`/playground` 重定向到 `/agents`；`/agents/{id}/chat` 保留为复用同一工作区的全屏入口。
+- **会话管理**：启用 `conversations` 表（标题、模式、软删除；历史运行自动回填）。对话弹窗左侧是该智能体的历史会话栏（新建 / 切换续聊 / 删除）；后台新增「会话记录」页（按智能体筛选、关键词搜索、完整回放、继续对话、删除）。删除会话只做软删除，运行记录保留。
+- **卡片与详情分工**：卡片承载「使用 / 调试」「发布」「API key」；详情页只留草稿配置编辑与版本历史 / 回滚。API key 原文以 `MASTER_KEY` 加密保存，弹窗内掩码查看、切换明文、复制、确认重置；迁移前仅存哈希的旧 key 无法查看原文，需重置一次。
+- **运行记录里的 mode 文案**：`chat` 显示「对话」，`playground` 显示「调试」。

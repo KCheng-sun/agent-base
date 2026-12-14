@@ -181,27 +181,35 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
           <div className="grid content-start gap-3">
             <span className="text-sm font-medium">工具</span>
             {tools.length === 0 ? <p className="text-sm text-muted-foreground">工具库为空。</p> : null}
-            {tools.map((t) => (
-              <div key={t.id} className="flex items-start gap-3">
-                <Checkbox id={`edit-tool-${t.id}`} name="toolIds" value={t.id} defaultChecked={agent.toolIds.includes(t.id)} className="mt-0.5" />
-                <Label htmlFor={`edit-tool-${t.id}`} className="font-normal">
-                  {t.name}
-                  {t.sensitive ? <span className="text-muted-foreground">（敏感，结果不入 trace）</span> : null}
-                </Label>
+            {tools.length > 0 ? (
+              <div className="grid max-h-72 content-start gap-3 overflow-y-auto pr-1">
+                {tools.map((t) => (
+                  <div key={t.id} className="flex items-start gap-3">
+                    <Checkbox id={`edit-tool-${t.id}`} name="toolIds" value={t.id} defaultChecked={agent.toolIds.includes(t.id)} className="mt-0.5" />
+                    <Label htmlFor={`edit-tool-${t.id}`} className="font-normal">
+                      {t.name}
+                      {t.sensitive ? <span className="text-muted-foreground">（敏感，结果不入 trace）</span> : null}
+                    </Label>
+                  </div>
+                ))}
               </div>
-            ))}
+            ) : null}
           </div>
           <div className="grid content-start gap-3">
             <span className="text-sm font-medium">Skills</span>
             {skills.length === 0 ? <p className="text-sm text-muted-foreground">Skill 库为空。</p> : null}
-            {skills.map((s) => (
-              <div key={s.id} className="flex items-start gap-3">
-                <Checkbox id={`edit-skill-${s.id}`} name="skillIds" value={s.id} defaultChecked={agent.skillIds.includes(s.id)} className="mt-0.5" />
-                <Label htmlFor={`edit-skill-${s.id}`} className="font-normal">
-                  {s.name}
-                </Label>
+            {skills.length > 0 ? (
+              <div className="grid max-h-72 content-start gap-3 overflow-y-auto pr-1">
+                {skills.map((s) => (
+                  <div key={s.id} className="flex items-start gap-3">
+                    <Checkbox id={`edit-skill-${s.id}`} name="skillIds" value={s.id} defaultChecked={agent.skillIds.includes(s.id)} className="mt-0.5" />
+                    <Label htmlFor={`edit-skill-${s.id}`} className="font-normal">
+                      {s.name}
+                    </Label>
+                  </div>
+                ))}
               </div>
-            ))}
+            ) : null}
           </div>
         </Card>
       </section>

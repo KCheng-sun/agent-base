@@ -120,7 +120,7 @@ test.describe("登录页与各后台页", () => {
     await shot(page, "login");
   });
 
-  test("智能体列表、详情、对话页、运行记录与详情、Playground、Skill、供应商、工具库", async ({ page, request }) => {
+  test("智能体列表、详情、对话页、运行记录与详情、Skill、供应商、工具库", async ({ page, request }) => {
     const { agentId, failedRunId } = await seed(request);
     await login(page);
     for (const [path, ready, name] of [
@@ -129,7 +129,6 @@ test.describe("登录页与各后台页", () => {
       [`/agents/${agentId}/chat`, "退款客服", "chat"],
       ["/runs", "退款客服", "runs"],
       [`/runs/${failedRunId}`, "运行失败", "run-detail"],
-      ["/playground", "Playground", "playground"],
       ["/skills", "refund_policy", "skills"],
       ["/model-providers", "stub-llm", "model-providers"],
       ["/tools", "查订单", "tools"],
@@ -139,5 +138,22 @@ test.describe("登录页与各后台页", () => {
         await shot(page, name);
       });
     }
+  });
+
+  test("会话记录", async ({ page, request }) => {
+    const { agentId } = await seed(request);
+    // 一段两轮的对话：时间同样写死；在其它基线拍完后单独造，不影响运行记录页的基线
+    const sessionId = randomUUID();
+    await db.execute(
+      sql`insert into conversations (id, agent_id, title, mode, created_at, updated_at) values (${sessionId}::uuid, ${agentId}::uuid, '7 天前的订单能退吗', 'chat', ${T}, ${T})`,
+    );
+    await db.execute(
+      sql`insert into runs (id, agent_id, session_id, mode, status, policy, input, final_output, token_usage, execution_ms, created_at, finished_at)
+        values (${randomUUID()}::uuid, ${agentId}::uuid, ${sessionId}::uuid, 'chat', 'succeeded', '{}'::jsonb, '7 天前的订单能退吗', '7 天内的订单可以退款，需要提供订单号。', '{"totalTokens": 45}'::jsonb, 420, ${T}, ${T}),
+               (${randomUUID()}::uuid, ${agentId}::uuid, ${sessionId}::uuid, 'chat', 'succeeded', '{}'::jsonb, '订单号 A-1024', '已为你提交退款申请。', '{"totalTokens": 60}'::jsonb, 510, ${T}, ${T})`,
+    );
+    await login(page);
+    await open(page, "/sessions", "7 天前的订单能退吗");
+    await shot(page, "sessions");
   });
 });
