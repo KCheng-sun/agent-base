@@ -47,7 +47,7 @@ export default async function SkillsPage() {
             <EmptyTitle>还没有 Skill</EmptyTitle>
             <EmptyDescription>把常用流程写成 Skill，或导入一个 .zip 技能包，挂到智能体上即可复用。</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent className="flex-row">{actions}</EmptyContent>
+          <EmptyContent className="flex-row justify-center">{actions}</EmptyContent>
         </Empty>
       ) : (
         <Card className="gap-0 overflow-hidden py-0">

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { resetDb } from "../tests/setup";
+import { SESSION_COOKIE } from "../src/lib/session-constants";
 
 test.beforeEach(async () => {
   await resetDb();
@@ -17,6 +19,15 @@ test("未登录访问 / 跳到登录页，创建首个管理员后进入智能�
   await expect(page).toHaveURL(/\/agents/);
   await expect(page.getByRole("heading", { name: "智能体", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
+});
+
+test("会话失效（cookie 还在、库里的会话已没了）：访问后台页仍跳到登录页，而不是渲染「请先登录」", async ({ page, request }) => {
+  await request.post("/api/auth/setup", { data: { email: "admin@example.com", password: "admin-password" } });
+  // proxy 只看 cookie 是否存在，这种请求会放行到页面：必须由应用壳拦截
+  await page.context().addCookies([{ name: SESSION_COOKIE, value: randomUUID(), domain: "localhost", path: "/" }]);
+  await page.goto("/skills");
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("登录 Agent Base");
 });
 
 test("已有用户时显示登录表单；错误密码提示统一；登录后进入列表；退出后回到登录页", async ({ page }) => {

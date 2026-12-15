@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { LogoutButton } from "./logout-button";
@@ -8,6 +9,8 @@ import { NavLinks } from "./nav-links";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
   const user = await getSessionUserByCookieHeader(cookieStore.toString());
+  // proxy 只看 cookie 是否存在：cookie 还在但会话已失效（过期 / 服务端清库）时要在这里跳登录，不能渲染空壳
+  if (!user) redirect("/login");
   return (
     // 折叠状态由 SidebarProvider 写进 sidebar_state cookie，这里读回来：刷新后不弹回展开
     <SidebarProvider defaultOpen={cookieStore.get("sidebar_state")?.value !== "false"}>

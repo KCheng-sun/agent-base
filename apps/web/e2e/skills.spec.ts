@@ -31,6 +31,11 @@ test("member 创建 skill：空状态里的唯一入口打开弹窗；编辑走�
   const empty = page.locator("[data-slot=empty]");
   await expect(empty).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: "新建 Skill" })).toHaveCount(1);
+  // 空状态里的按钮组与标题同一条中轴线（EmptyContent 改成 flex-row 后要显式居中）
+  const buttonBoxes = await empty.locator("[data-slot=empty-content] button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+  const buttonsCenter = (Math.min(...buttonBoxes.map((b) => b.x)) + Math.max(...buttonBoxes.map((b) => b.x + b.width))) / 2;
+  const titleBox = (await empty.locator("[data-slot=empty-title]").boundingBox())!;
+  expect(Math.abs(buttonsCenter - (titleBox.x + titleBox.width / 2))).toBeLessThanOrEqual(1);
   await empty.getByRole("button", { name: "新建 Skill" }).click();
   const dialog = page.getByRole("dialog", { name: "新建 Skill" });
   await dialog.getByLabel("名称").fill("refund_policy");
