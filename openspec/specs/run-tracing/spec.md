@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 步骤记录
-系统 MUST 为运行的每一步记录：类型（model_call、tool_call、tool_result、final）、起止时间、耗时、输入、输出、错误（如有）；模型调用 MUST 记录 token 用量与模型名，且模型返回思考内容时 MUST 在 `model_call` 的输出中持久化 `reasoning` 文本。
+系统 MUST 为运行的每一步记录：类型（model_call、tool_call、tool_result、final）、起止时间、耗时、输入、输出、错误（如有）；模型调用 MUST 记录 token 用量与模型名，且模型返回思考内容时 MUST 在 `model_call` 的输出中持久化 `reasoning` 文本；工具调用与结果步骤 MUST 记录 `callId`，调用子智能体时 `tool_result` MUST 记录子运行标识。
 
 #### Scenario: 查看完整运行
 - **WHEN** 用户打开一次成功运行的详情
@@ -18,14 +18,22 @@
 - **THEN** 该步 `model_call` 的输出中保存 `reasoning` 字段，运行详情页展开该步可查看完整思考内容
 
 ### Requirement: 运行详情时间线
-运行详情页 SHALL 以时间线展示步骤，每步可展开查看完整输入与输出。
+运行详情页 SHALL 以树状过程视图展示步骤：连续失败的模型尝试与后续成功调用归并为一个节点并标注重试次数（切换备选模型时额外标注），失败节点带错误标记，子智能体调用节点可展开加载子运行子树，每个模型与工具调用节点提供「从此处重跑」；页头 SHALL 展示评审分数、父 / 子运行链接、派生来源 / 派生列表链接（如有）与「转为用例」操作。
 
 #### Scenario: 展开步骤
 - **WHEN** 用户点击某个 tool_result 步骤
 - **THEN** 看到该工具调用的完整参数和返回内容
 
+#### Scenario: 模型重试归并
+- **WHEN** 某一步模型调用连续失败两次后第三次成功
+- **THEN** 树上显示为一个思考节点并带「重试 2 次」徽标，展开可见每次失败的错误
+
+#### Scenario: 展开子智能体子树
+- **WHEN** 用户在父运行详情页展开子智能体工具节点
+- **THEN** 懒加载并展示该子运行的步骤子树，并可跳到子运行详情页
+
 ### Requirement: 运行列表指标
-运行列表页 SHALL 按智能体展示：成功率、平均步数、平均 token、p95 延迟；指标 MUST 只统计 mode 为 api 或 chat 的运行（都是正式版本的真实使用）。
+运行列表页 SHALL 按智能体展示：成功率、平均步数、平均 token、p95 延迟；指标 MUST 只统计顶层（`parent_run_id IS NULL`）且 mode 为 api 或 chat 的运行（都是正式版本的真实使用，排除 playground、evaluation 与子运行）。
 
 #### Scenario: 指标排除 playground
 - **WHEN** 某智能体有 10 次 api 运行全部成功，5 次 playground 运行全部失败
@@ -35,6 +43,10 @@
 - **WHEN** 某智能体有 10 次 api 运行全部成功，2 次 chat 运行其中 1 次失败
 - **THEN** 列表显示成功率为 11 / 12
 
+#### Scenario: 指标排除子运行与评测运行
+- **WHEN** 某智能体有 10 次顶层 api 运行成功，另有 5 次作为子智能体的子运行与 5 次 evaluation 运行全部失败
+- **THEN** 列表显示成功率为 100%
+
 ### Requirement: 失败原因
 失败运行 MUST 记录失败原因（step_limit_exceeded、timeout、model_error、approval_rejected、budget_exceeded、repeated_tool_failures 之一）并在列表和详情可见。
 
@@ -43,7 +55,7 @@
 - **THEN** 详情显示状态 failed 与原因 timeout
 
 ### Requirement: OTLP trace 导出
-系统 SHALL 把每次运行作为一条 trace（trace id = run id 去掉连字符）经标准 OTLP/HTTP（protobuf）导出到端点 `OTLP_TRACES_ENDPOINT`（自托管默认 Arize Phoenix），包含每一步的 span 与 token 用量，并以资源属性标明 `service.name` 与 `openinference.project.name`。运行整体、步骤、工具执行与模型调用 span MUST 标注 OpenInference 的 `openinference.span.kind`，模型调用 span MUST 带模型名与 prompt / completion / total token 数；端点未配置或后端不可用时 MUST NOT 影响运行执行。
+系统 SHALL 把每次运行作为一条 trace（trace id = run id 去掉连字符）经标准 OTLP/HTTP（protobuf）导出到端点 `OTLP_TRACES_ENDPOINT`（自托管默认 Arize Phoenix），包含每一步的 span 与 token 用量，并以资源属性标明 `service.name` 与 `openinference.project.name`。运行整体、步骤、工具执行与模型调用 span MUST 标注 OpenInference 的 `openinference.span.kind`，模型调用 span MUST 带模型名与 prompt / completion / total token 数，子运行 span MUST 带 `parent.run_id` 属性；端点未配置或后端不可用时 MUST NOT 影响运行执行。
 
 #### Scenario: 导出正常
 - **WHEN** 一次运行完成且 trace 后端可用
