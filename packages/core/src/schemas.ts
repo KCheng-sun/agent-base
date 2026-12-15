@@ -77,6 +77,7 @@ export const agentCreateSchema = z.object({
   fallbackModel: z.string().min(1).max(200).nullable().default(null),
   toolIds: z.array(z.string().uuid()).max(50).default([]),
   skillIds: z.array(z.string().uuid()).max(50).default([]),
+  subagentIds: z.array(z.string().uuid()).max(20).default([]),
   policy: runPolicySchema.prefault({}),
 });
 
@@ -92,6 +93,7 @@ export const agentUpdateSchema = z
     fallbackModel: z.string().min(1).max(200).nullable(),
     toolIds: z.array(z.string().uuid()).max(50),
     skillIds: z.array(z.string().uuid()).max(50),
+    subagentIds: z.array(z.string().uuid()).max(20),
     policy: runPolicySchema,
   })
   .partial();

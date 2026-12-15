@@ -14,6 +14,9 @@ const PARAM_LOCATION = { query: "查询参数", body: "请求体" };
 // playground 即对话弹窗里对草稿 / 历史版本的调试（原独立 Playground 页已移除）
 const RUN_MODE = { api: "API 调用", playground: "调试", evaluation: "评测", chat: "对话" };
 const STEP_TYPE = { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" };
+const EVALUATION_KIND = { offline: "离线评测", online: "在线抽样" };
+const ALERT_METRIC = { error_rate: "错误率", p95_latency: "p95 延迟", judge_score_drop: "评审均分下降" };
+const WEBHOOK_KIND = { slack: "Slack", wecom: "企业微信", dingtalk: "钉钉" };
 
 interface StatusView {
   label: string;
@@ -34,6 +37,17 @@ export const sourceKindLabel = (value: string) => label(SOURCE_KIND, value);
 export const toolKindLabel = (value: string) => label(TOOL_KIND, value);
 export const paramLocationLabel = (value: string) => label(PARAM_LOCATION, value);
 export const runModeLabel = (value: string) => label(RUN_MODE, value);
+const EVALUATION_STATUS: Readonly<Record<string, StatusView>> = {
+  running: { label: "评测中", variant: "info" },
+  completed: { label: "已完成", variant: "success" },
+  active: { label: "已启用", variant: "success" },
+  paused: { label: "已暂停", variant: "secondary" },
+};
+
 export const stepTypeLabel = (value: string) => label(STEP_TYPE, value);
+export const evaluationKindLabel = (value: string) => label(EVALUATION_KIND, value);
+export const alertMetricLabel = (value: string) => label(ALERT_METRIC, value);
+export const webhookKindLabel = (value: string) => label(WEBHOOK_KIND, value);
 
 export const runStatus = (status: string): StatusView => RUN_STATUS[status] ?? { label: status, variant: "secondary" };
+export const evaluationStatus = (status: string): StatusView => EVALUATION_STATUS[status] ?? { label: status, variant: "secondary" };

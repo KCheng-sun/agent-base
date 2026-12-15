@@ -136,7 +136,7 @@ export type SpanContextLike = SpanContext | null;
 
 /** 运行整体 span：带 run.id 属性，作为其余 span 的父。父 span context 供步骤/工具 span 挂靠。 */
 export async function withRunSpan<T>(
-  attrs: { runId: string; mode: string; agentName?: string },
+  attrs: { runId: string; mode: string; agentName?: string; parentRunId?: string | null },
   fn: (parent: SpanContextLike) => Promise<T>,
 ): Promise<T> {
   if (!current) return fn(null);
@@ -144,6 +144,7 @@ export async function withRunSpan<T>(
     [KIND]: "AGENT",
     "run.mode": attrs.mode,
     ...(attrs.agentName ? { "agent.name": attrs.agentName } : {}),
+    ...(attrs.parentRunId ? { "parent.run_id": attrs.parentRunId } : {}),
   });
   try {
     return await fn(span.spanContext());

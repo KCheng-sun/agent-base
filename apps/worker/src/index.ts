@@ -1,5 +1,7 @@
 import { claimRuns, createDb, heartbeatRun, reclaimStaleRuns } from "@agent-base/db";
 import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
+import { scanAlerts } from "./alert-scanner";
+import { scanEvaluations } from "./eval-scanner";
 import { buildRunToolExecutor } from "./executors";
 import { processClaimedRun, type ClaimedRunHandle } from "./runner";
 import { installTracing, modelCallTelemetry, shutdownTracing, tracingEnabled, tracingFromEnv } from "./tracing";
@@ -13,6 +15,8 @@ const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY ?? 2);
 const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1_000);
 const HEARTBEAT_INTERVAL_MS = Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS ?? 5_000);
 const RECLAIM_THRESHOLD_MS = Number(process.env.WORKER_RECLAIM_THRESHOLD_MS ?? 60_000);
+const EVAL_POLL_INTERVAL_MS = Number(process.env.EVAL_POLL_INTERVAL_MS ?? 15_000);
+const ALERT_POLL_INTERVAL_MS = Number(process.env.ALERT_POLL_INTERVAL_MS ?? 60_000);
 const EVENTS_PORT = Number(process.env.WORKER_EVENTS_PORT ?? 0);
 const WORKER_ID = process.env.WORKER_ID ?? `worker-${process.pid}`;
 
@@ -34,7 +38,10 @@ installTracing(tracingFromEnv(process.env));
 const modelClient = new AiSdkModelClient();
 
 let active: ClaimedRunHandle[] = [];
+const activeChildren = new Map<string, string>(); // 正在父循环内执行的子运行 id → claimToken
 let stopping = false;
+let evalScanning = false;
+let alertScanning = false;
 const timers: Array<ReturnType<typeof setInterval>> = [];
 
 const cipher = cipherFromEnv(); // MASTER_KEY 缺失或长度不对时拒绝启动（core crypto 契约）
@@ -44,6 +51,7 @@ async function executeOne(run: ClaimedRunHandle) {
     const result = await processClaimedRun({
       db,
       run,
+      activeChildren,
       deps: {
         // 模型 span 只在 tracing 启用时经 AI SDK telemetry integration 桥接到 OTLP
         createModelClient: (_config, info) =>
@@ -79,6 +87,7 @@ function start() {
   timers.push(
     setInterval(() => {
       for (const run of active) void heartbeatRun({ db, runId: run.id, claimToken: run.claimToken });
+      for (const [id, claimToken] of activeChildren) void heartbeatRun({ db, runId: id, claimToken });
     }, HEARTBEAT_INTERVAL_MS),
   );
   timers.push(
@@ -87,6 +96,28 @@ function start() {
         for (const id of ids) console.warn(`[worker ${WORKER_ID}] 回收陈旧运行 ${id}`);
       });
     }, RECLAIM_THRESHOLD_MS),
+  );
+  timers.push(
+    setInterval(() => {
+      if (stopping || evalScanning) return;
+      evalScanning = true;
+      void scanEvaluations({ db, cipher, modelClient })
+        .catch((e) => console.error(`[worker ${WORKER_ID}] 评审扫描异常:`, e))
+        .finally(() => {
+          evalScanning = false;
+        });
+    }, EVAL_POLL_INTERVAL_MS),
+  );
+  timers.push(
+    setInterval(() => {
+      if (stopping || alertScanning) return;
+      alertScanning = true;
+      void scanAlerts({ db })
+        .catch((e) => console.error(`[worker ${WORKER_ID}] 告警扫描异常:`, e))
+        .finally(() => {
+          alertScanning = false;
+        });
+    }, ALERT_POLL_INTERVAL_MS),
   );
   void tick();
 }

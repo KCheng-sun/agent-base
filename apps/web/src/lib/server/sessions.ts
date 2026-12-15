@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import type { StepRecord } from "@agent-base/core";
 import { agents, conversations, run_steps, runs } from "@agent-base/db/schema";
 import { db } from "./db";
 import type { PendingApprovalView, RunStepItem } from "./runs";
@@ -28,7 +29,7 @@ export interface SessionRun {
 }
 
 export interface SessionDetail {
-  session: Omit<SessionListItem, "runCount">;
+  session: Omit<SessionListItem, "runCount"> & { summary: string | null; summarizedRounds: number };
   runs: SessionRun[];
 }
 
@@ -96,6 +97,8 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
       agentName: agents.name,
       title: conversations.title,
       mode: conversations.mode,
+      summary: conversations.summary,
+      summarizedRounds: conversations.summarized_rounds,
       createdAt: conversations.created_at,
       updatedAt: conversations.updated_at,
     })
@@ -134,7 +137,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
         .filter((s) => s.run_id === r.id)
         .map((s) => ({
           seq: s.seq,
-          type: s.type,
+          type: s.type as StepRecord["type"],
           startedAt: s.started_at,
           durationMs: s.duration_ms,
           tokens: (s.tokens ?? null) as Record<string, number> | null,

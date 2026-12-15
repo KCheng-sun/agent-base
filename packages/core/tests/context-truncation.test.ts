@@ -45,6 +45,65 @@ describe("上下文窗口截断", () => {
   });
 });
 
+describe("按组截断（Task 7.1：不拆配对、不丢最后一条 user）", () => {
+  const system: Message = { role: "system", content: "sys" };
+  const user = (c: string): Message => ({ role: "user", content: c });
+  const assistantWithTools = (id: string, c = ""): Message => ({
+    role: "assistant",
+    content: c,
+    toolCalls: [{ id, name: "t", args: {}, rawArgs: "{}" }],
+  });
+  const tool = (id: string, c: string): Message => ({ role: "tool", toolCallId: id, name: "t", content: c });
+
+  it("边界落在工具调用组中间：整组一起丢，不会只剩 tool 没有 assistant", () => {
+    // 第 1 轮：user + assistant(c1) + tool(c1)[很长]；第 2 轮：user + assistant(c2) + tool(c2)
+    const m1 = [user("第一轮问题"), assistantWithTools("c1", "查一下"), tool("c1", "很长的工具结果".repeat(200))];
+    const m2 = [user("第二轮问题"), assistantWithTools("c2", "再查"), tool("c2", "短结果")];
+    const messages = [system, ...m1, ...m2];
+    // 窗口刚好容不下第 1 轮的 tool(c1)：旧实现会丢掉它而留下孤立的 assistant(c1)
+    // 先找出能放下 system + 第 2 轮全部 + 第 1 轮 user + 第 1 轮 assistant(c1) 但放不下 tool(c1) 的窗口
+    const costUpToAssistant1 = messageTokens(system) + messageTokens(m1[0]!) + messageTokens(m1[1]!) + m2.reduce((s, x) => s + messageTokens(x), 0);
+    const tight = costUpToAssistant1 + 512 + 10;
+    expect(tight).toBeLessThan(messageTokens(system) + [...m1, ...m2].reduce((s, x) => s + messageTokens(x), 0) + 512);
+    const truncated = truncateMessages(messages, tight);
+    // 要么第 1 轮的 assistant(c1) 与 tool(c1) 都在，要么都不在
+    const hasA1 = truncated.some((m) => m.role === "assistant" && m.toolCalls.some((c) => c.id === "c1"));
+    const hasT1 = truncated.some((m) => m.role === "tool" && m.toolCallId === "c1");
+    expect(hasA1).toBe(hasT1);
+    // 任何 tool 消息前必有一条带对应 toolCallId 的 assistant
+    for (let i = 0; i < truncated.length; i++) {
+      if (truncated[i]!.role !== "tool") continue;
+      const id = (truncated[i] as { toolCallId: string }).toolCallId;
+      const prevAssistant = truncated.slice(0, i).findLast((x) => x.role === "assistant");
+      expect(prevAssistant?.toolCalls.some((c) => c.id === id)).toBe(true);
+    }
+    expect(truncated[0]).toEqual(system);
+    expect(truncated[truncated.length - 1]).toEqual(m2[2]);
+  });
+
+  it("预算只够系统提示 + 最后一条 user 时：仍保留最后一条 user，之前的全丢", () => {
+    const messages = [system, user("旧问题".repeat(50)), assistantWithTools("c0"), tool("c0", "r"), user("当前问题")];
+    const tight = messageTokens(system) + messageTokens(user("当前问题")) + 512 + 5;
+    const truncated = truncateMessages(messages, tight);
+    expect(truncated).toEqual([system, user("当前问题")]);
+  });
+
+  it("最后一条是 tool 结果时（运行中恢复）：其配对的 assistant 与同组其它 tool 一并保留", () => {
+    const a = { role: "assistant", content: "", toolCalls: [{ id: "x1", name: "t", args: {}, rawArgs: "{}" }, { id: "x2", name: "t", args: {}, rawArgs: "{}" }] } as Message;
+    const messages = [system, user("q"), a, tool("x1", "r1"), tool("x2", "r2")];
+    // 放不下 system + user + 整组 assistant+2 tool → 整组必须一起保留（至少保留最新一组）
+    const truncated = truncateMessages(messages, 100);
+    const idx = truncated.findIndex((m) => m.role === "assistant");
+    expect(idx).toBeGreaterThan(0);
+    expect(truncated.slice(idx).map((m) => m.role)).toEqual(["assistant", "tool", "tool"]);
+  });
+
+  it("不超窗原样返回", () => {
+    const messages = [system, user("q"), assistantWithTools("c"), tool("c", "r")];
+    expect(truncateMessages(messages, 1_000_000)).toEqual(messages);
+  });
+});
+
 describe("循环中的截断", () => {
   const model: ModelRef = { provider: { name: "p", type: "openai-compatible", baseUrl: "http://x", apiKey: "k" }, model: "m1" };
   const tool: ToolDefinition & { sensitive: boolean } = { name: "t", description: "d", inputSchema: { type: "object" }, sensitive: false };

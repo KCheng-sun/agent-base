@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { claimRuns, createDb, migrate } from "@agent-base/db";
+import { conversations } from "@agent-base/db/schema";
+import { eq } from "drizzle-orm";
 import { createCipher } from "@agent-base/core";
 import { TEST_DATABASE_URL } from "./setup";
 import { processClaimedRun } from "../src/runner";
@@ -81,6 +83,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.execute(sql`truncate table runs restart identity cascade`);
+  await db.execute(sql`truncate table conversations restart identity cascade`);
   await db.execute(sql`truncate table agent_versions restart identity cascade`);
   await db.execute(sql`truncate table model_providers restart identity cascade`);
 });
@@ -185,6 +188,121 @@ describe("worker 运行装配", () => {
     });
     expect(result).toBe("taken_over");
     expect(await stepRows(runId)).toHaveLength(0);
+  });
+});
+
+describe("会话滚动摘要（session-summary spec）", () => {
+  async function seedSession(opts: { contextWindow: number; rounds: number; mode?: "chat" | "api"; withConversationRow?: boolean }) {
+    const agentId = randomUUID();
+    const providerId = randomUUID();
+    await db.execute(
+      sql`insert into model_providers (id, name, type, base_url, api_key_enc, models) values (${providerId}::uuid, ${`p-sum-${randomUUID().slice(0, 6)}`}, 'openai-compatible', 'http://stub/v1', ${cipher.encrypt("sk-test")}, ${JSON.stringify([{ id: "chat", contextWindow: opts.contextWindow }])}::jsonb)`,
+    );
+    await db.execute(
+      sql`insert into agents (id, name, provider_id, model, policy) values (${agentId}::uuid, '客服', ${providerId}::uuid, 'chat', '{}'::jsonb)`,
+    );
+    const config = {
+      systemPrompt: "你是助手。",
+      model: { providerId, model: "chat" },
+      fallbackModel: null,
+      policy: { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null },
+      tools: [],
+      skills: [],
+    };
+    const versionId = randomUUID();
+    await db.execute(
+      sql`insert into agent_versions (id, agent_id, version, config) values (${versionId}::uuid, ${agentId}::uuid, 1, ${JSON.stringify(config)}::jsonb)`,
+    );
+    for (let i = 1; i <= opts.rounds; i++) {
+      await db.execute(
+        sql`insert into runs (agent_id, agent_version_id, mode, status, policy, input, final_output, session_id, finished_at)
+            values (${agentId}::uuid, ${versionId}::uuid, ${opts.mode ?? "chat"}, 'succeeded', '{}'::jsonb, ${`第${i}轮问题：${"内容".repeat(100)}`}, ${`第${i}轮回答：${"结果".repeat(100)}`}, 'sess-sum', now())`,
+      );
+    }
+    await db.execute(
+      sql`insert into runs (agent_id, agent_version_id, mode, status, policy, input, session_id)
+          values (${agentId}::uuid, ${versionId}::uuid, 'chat', 'queued', '{}'::jsonb, '当前问题', 'sess-sum')`,
+    );
+    if (opts.withConversationRow !== false) {
+      await db.execute(
+        sql`insert into conversations (id, agent_id, title, mode) values ('sess-sum', ${agentId}::uuid, 't', 'chat')`,
+      );
+    }
+    const [claimed] = await claimRuns({ db, workerId: "w-sum", limit: 1 });
+    return { agentId, claimed: claimed! };
+  }
+
+  it("超过窗口 70%：生成摘要写回 conversations，之后的模型请求系统提示带摘要且历史只剩未折叠轮次", async () => {
+    const { claimed } = await seedSession({ contextWindow: 1500, rounds: 6 });
+    const client = new FakeModelClient([
+      turn({ content: "用户问了前几轮的问题。" }), // 摘要调用
+      turn({ content: "好的。" }), // 主运行
+    ]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed,
+      deps: { createModelClient: () => client, createToolExecutor: async () => new FakeToolExecutor([]) },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, "sess-sum"));
+    expect(conv!.summary).toBe("用户问了前几轮的问题。");
+    expect(conv!.summarized_rounds).toBeGreaterThan(0);
+    expect(conv!.summarized_rounds).toBeLessThanOrEqual(6);
+    const mainCall = client.calls[1]!;
+    const msgs = mainCall.messages as Array<{ role: string; content: string }>;
+    expect(msgs[0]!.content).toContain(`# 此前对话摘要（第 1–${conv!.summarized_rounds} 轮）`);
+    expect(msgs[0]!.content).toContain("用户问了前几轮的问题。");
+    // 历史 = 未折叠轮次（成对 user/assistant）+ 当前 user
+    expect(msgs.filter((m) => m.role === "user")).toHaveLength(6 - conv!.summarized_rounds + 1);
+    expect(msgs.filter((m) => m.role === "assistant")).toHaveLength(6 - conv!.summarized_rounds);
+    expect(msgs[msgs.length - 1]!.content).toBe("当前问题");
+  });
+
+  it("未达 70%：不调摘要，conversations.summary 为空", async () => {
+    const { claimed } = await seedSession({ contextWindow: 1_000_000, rounds: 2 });
+    const client = new FakeModelClient([turn({ content: "好的。" })]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed,
+      deps: { createModelClient: () => client, createToolExecutor: async () => new FakeToolExecutor([]) },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    expect(client.calls).toHaveLength(1);
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, "sess-sum"));
+    expect(conv!.summary).toBeNull();
+    expect(conv!.summarized_rounds).toBe(0);
+  });
+
+  it("API 会话（mode=api 且无 conversations 行）：不生成也不读取摘要，只靠截断", async () => {
+    const { claimed } = await seedSession({ contextWindow: 600, rounds: 6, mode: "api", withConversationRow: false });
+    const client = new FakeModelClient([turn({ content: "好的。" })]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed,
+      deps: { createModelClient: () => client, createToolExecutor: async () => new FakeToolExecutor([]) },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    expect(client.calls).toHaveLength(1);
+    expect((client.calls[0]!.messages[0] as { content: string }).content).not.toContain("此前对话摘要");
+    const rows = await db.select().from(conversations).where(eq(conversations.id, "sess-sum"));
+    expect(rows).toHaveLength(0);
+  });
+
+  it("摘要模型失败：保留旧摘要（这里为空）且主运行照常完成", async () => {
+    const { claimed } = await seedSession({ contextWindow: 600, rounds: 6 });
+    const client = new FakeModelClient([new Error("summary boom"), turn({ content: "好的。" })]);
+    const outcome = await processClaimedRun({
+      db,
+      run: claimed,
+      deps: { createModelClient: () => client, createToolExecutor: async () => new FakeToolExecutor([]) },
+    });
+    if (outcome === "taken_over") throw new Error("意外被接管");
+    expect(outcome.status).toBe("succeeded");
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, "sess-sum"));
+    expect(conv!.summary).toBeNull();
   });
 });
 

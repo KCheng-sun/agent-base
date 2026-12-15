@@ -7,7 +7,7 @@ import { SectionTitle } from "@/components/section-title";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getAgent, listVersions } from "@/lib/server/agents";
+import { getAgent, listAgents, listVersions } from "@/lib/server/agents";
 import { listProviders } from "@/lib/server/model-providers";
 import { listTools } from "@/lib/server/tools";
 import { listSkills } from "@/lib/server/skills";
@@ -40,7 +40,28 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
       </div>
     );
   }
-  const [providers, tools, skills, versions] = await Promise.all([listProviders(), listTools(), listSkills(), listVersions(id)]);
+  const [providers, tools, skills, versions, allAgents] = await Promise.all([
+    listProviders(),
+    listTools(),
+    listSkills(),
+    listVersions(id),
+    listAgents(),
+  ]);
+  const publishedOthers = allAgents.filter((a) => a.id !== id && a.productionVersionId !== null);
+  const prodVersionsByAgent = new Map(
+    await Promise.all(
+      publishedOthers.map(async (a) => {
+        const vs = await listVersions(a.id);
+        const prod = vs.find((v) => v.isProduction);
+        return [a.id, prod ?? null] as const;
+      }),
+    ),
+  );
+  const subagentOptions = publishedOthers
+    .map((a) => ({ id: a.id, name: a.name, description: a.description, prodVersion: prodVersionsByAgent.get(a.id)?.version ?? 0 }))
+    .filter((a) => a.prodVersion > 0);
+  const prodVersion = versions.find((v) => v.isProduction);
+  const snapshotSubagents = prodVersion?.config.subagents ?? [];
   return (
     <div className="grid gap-8">
       <PageHeader
@@ -57,7 +78,47 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
         providers={providers.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }))}
         tools={tools.map((t) => ({ id: t.id, name: t.name, sensitive: t.sensitive }))}
         skills={skills.map((s) => ({ id: s.id, name: s.name }))}
+        subagents={subagentOptions}
       />
+      {snapshotSubagents.length > 0 ? (
+        <section className="grid gap-3">
+          <SectionTitle>生产版本钉住的子智能体</SectionTitle>
+          <Card className="gap-0 overflow-hidden py-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>子智能体</TableHead>
+                  <TableHead>快照版本</TableHead>
+                  <TableHead>当前状态</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {snapshotSubagents.map((s) => {
+                  const latest = prodVersionsByAgent.get(s.agentId);
+                  const outdated = latest && latest.id !== s.versionId;
+                  return (
+                    <TableRow key={s.agentId}>
+                      <TableCell className="font-medium">
+                        <Link href={`/agents/${s.agentId}`} className="hover:underline">
+                          {s.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell>v{s.version}</TableCell>
+                      <TableCell>
+                        {outdated ? (
+                          <Badge variant="warning">有新版本（v{latest.version}），重新发布后生效</Badge>
+                        ) : (
+                          <Badge variant="secondary">已是最新</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+        </section>
+      ) : null}
       <section className="grid gap-4">
         <SectionTitle>版本</SectionTitle>
         {versions.length === 0 ? <p className="text-sm text-muted-foreground">从未发布。</p> : null}

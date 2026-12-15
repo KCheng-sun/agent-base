@@ -25,7 +25,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const result = await updateAgent(id, parsed.data);
   if (result === undefined) return Response.json({ error: "智能体不存在" }, { status: 404 });
-  if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
+  if ("error" in result) {
+    const conflict = /循环|冲突|尚未发布|不能挂载自己/.test(result.error);
+    return Response.json({ error: result.error }, { status: conflict ? 409 : 400 });
+  }
   return Response.json({ agent: result });
 }
 
@@ -34,5 +37,8 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (isResponse(user)) return user;
   const { id } = await ctx.params;
   const deleted = await deleteAgent(id);
+  if (typeof deleted === "object") {
+    return Response.json({ error: deleted.error, agents: deleted.referrers }, { status: 409 });
+  }
   return deleted ? Response.json({ ok: true }) : Response.json({ error: "智能体不存在" }, { status: 404 });
 }

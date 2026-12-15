@@ -24,6 +24,7 @@ import { runModeLabel } from "@/lib/ui/labels";
 import type { ChatTarget } from "@/lib/chat-model";
 import { useChatRun, type ChatSession } from "@/lib/use-chat-run";
 import { ChatMessageView } from "./chat-message";
+import { SessionSummaryBanner } from "@/components/session-summary-banner";
 
 const TARGET_PRODUCTION = "production";
 const TARGET_DRAFT = "draft";
@@ -89,7 +90,7 @@ export function ChatWorkspace({
   /** 弹窗用：顶栏的关闭按钮 */
   onClose?: () => void;
 }) {
-  const { messages, busy, restoring, sessionId, sessions, target, productionVersion, versions, ready, send, decide, openSession, newConversation, removeSession, setTarget } =
+  const { messages, busy, restoring, sessionId, sessionSummary, sessions, target, productionVersion, versions, ready, send, decide, openSession, newConversation, removeSession, setTarget } =
     useChatRun({ agentId, initialSessionId, onSessionChange });
   const [draft, setDraft] = useState("");
   const [showSessions, setShowSessions] = useState(false);
@@ -211,6 +212,7 @@ export function ChatWorkspace({
         </header>
         <main ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
           <div className="mx-auto grid w-full max-w-3xl gap-4">
+            {sessionSummary ? <SessionSummaryBanner summary={sessionSummary.summary} summarizedRounds={sessionSummary.summarizedRounds} /> : null}
             {messages.length === 0 ? (
               <p className="text-center text-sm text-muted-foreground">
                 {restoring ? "加载对话…" : debug ? `正在调试「${agentName}」的${targetLabel(target)}，不会计入正式指标。` : `开始和「${agentName}」对话。`}

@@ -161,6 +161,19 @@ describe("会话详情", () => {
     expect(((await res.json()) as { runs: unknown[] }).runs).toHaveLength(2);
     expect((await getSessionRoute(get("/api/sessions/nope", cookie), idCtx("nope"))).status).toBe(404);
   });
+
+  it("有摘要时详情与 /api/runs?sessionId= 都返回 summary / summarizedRounds；无摘要为 null / 0（session-summary spec）", async () => {
+    const agent = await seedAgent("摘要客服");
+    await publishAgent(agent.id);
+    await chat(agent.id, "第一问", "s-summary");
+    expect(await getSession("s-summary")).toMatchObject({ session: { summary: null, summarizedRounds: 0 } });
+    await db.execute(sql`update conversations set summary = '用户叫小明。', summarized_rounds = 3 where id = 's-summary'`);
+    expect(await getSession("s-summary")).toMatchObject({ session: { summary: "用户叫小明。", summarizedRounds: 3 } });
+    const listed = await listRuns({ sessionId: "s-summary" });
+    expect(listed).toMatchObject({ summary: "用户叫小明。", summarizedRounds: 3 });
+    // 不带 sessionId 的列表查询不查会话表
+    expect(await listRuns({})).toMatchObject({ summary: null, summarizedRounds: 0 });
+  });
 });
 
 describe("软删除会话", () => {

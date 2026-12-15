@@ -58,6 +58,7 @@ export function useChatRun({
   onSessionChange?: (sessionId: string | null) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessionSummary, setSessionSummary] = useState<{ summary: string; summarizedRounds: number } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   // 正在还原历史会话：还原完成的整表替换会盖掉这期间发的消息，所以此时不能发
@@ -192,9 +193,10 @@ export function useChatRun({
       try {
         const res = await fetch(`/api/runs?agentId=${agentId}&sessionId=${id}`);
         if (!res.ok) return;
-        const { runs } = (await res.json()) as { runs: ChatRun[] };
+        const { runs, summary, summarizedRounds } = (await res.json()) as { runs: ChatRun[]; summary: string | null; summarizedRounds: number };
         if (gen !== generation.current) return;
         setMessages(runsToMessages(runs));
+        setSessionSummary(summary ? { summary, summarizedRounds } : null);
         for (const run of runs) {
           const detail = await fetchDetail(run.id, gen);
           if (gen !== generation.current || !detail) continue;
@@ -222,6 +224,7 @@ export function useChatRun({
     generation.current += 1;
     selectSession(null);
     setMessages([]);
+    setSessionSummary(null);
     setRestoring(false);
   }, [selectSession]);
 
@@ -260,6 +263,7 @@ export function useChatRun({
     busy,
     restoring,
     sessionId,
+    sessionSummary,
     sessions,
     target,
     productionVersion,

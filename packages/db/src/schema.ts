@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   customType,
@@ -8,7 +9,9 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  real,
   serial,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -140,6 +143,15 @@ export const agent_skills = pgTable(
   (t) => [primaryKey({ columns: [t.agent_id, t.skill_id] })],
 );
 
+export const agent_subagents = pgTable(
+  "agent_subagents",
+  {
+    agent_id: uuid().notNull().references(() => agents.id, { onDelete: "cascade" }),
+    subagent_id: uuid().notNull().references(() => agents.id),
+  },
+  (t) => [primaryKey({ columns: [t.agent_id, t.subagent_id] })],
+);
+
 export const agent_versions = pgTable(
   "agent_versions",
   {
@@ -158,9 +170,10 @@ export const conversations = pgTable(
   {
     id: text().primaryKey(), // session_id
     agent_id: uuid().notNull(),
-    messages: jsonb().notNull().default([]).$type<Array<{ role: string; content: unknown }>>(),
     title: text().notNull().default(""), // 默认取首条消息前缀
     mode: text().notNull().default("chat"),
+    summary: text(),
+    summarized_rounds: integer().notNull().default(0),
     deleted_at: timestamp({ withTimezone: true }), // 软删除：会话列表不再出现，runs 保留
     created_at: ts(),
     updated_at: ts(), // 最近活跃时间
@@ -168,6 +181,58 @@ export const conversations = pgTable(
   (t) => [
     check("conversations_mode_check", sql`${t.mode} in ('chat','playground')`),
     index("conversations_agent_updated_idx").on(t.agent_id, t.updated_at),
+  ],
+);
+
+export const datasets = pgTable("datasets", {
+  id: id(),
+  name: text().notNull(),
+  description: text().notNull().default(""),
+  created_at: ts(),
+  updated_at: ts(),
+});
+
+export const dataset_cases = pgTable(
+  "dataset_cases",
+  {
+    id: id(),
+    dataset_id: uuid().notNull().references(() => datasets.id, { onDelete: "cascade" }),
+    input: text().notNull(),
+    expected: text(),
+    created_at: ts(),
+  },
+  (t) => [index("dataset_cases_dataset_idx").on(t.dataset_id)],
+);
+
+export interface JudgeModelRef {
+  providerId: string;
+  model: string;
+}
+
+export const evaluations = pgTable(
+  "evaluations",
+  {
+    id: id(),
+    name: text().notNull(),
+    kind: text().notNull(),
+    agent_id: uuid().notNull().references(() => agents.id),
+    agent_version_id: uuid().references(() => agent_versions.id),
+    dataset_id: uuid().references(() => datasets.id),
+    judge_model_json: jsonb().notNull().$type<JudgeModelRef>(),
+    rubric: text().notNull().default(""),
+    sample_rate: real(),
+    status: text().notNull(),
+    last_scanned_at: timestamp({ withTimezone: true }),
+    created_at: ts(),
+    finished_at: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check("evaluations_kind_check", sql`${t.kind} in ('offline','online')`),
+    check("evaluations_status_check", sql`${t.status} in ('running','completed','active','paused')`),
+    uniqueIndex("evaluations_online_active_unique")
+      .on(t.agent_id)
+      .where(sql`${t.kind} = 'online' and ${t.status} = 'active'`),
+    index("evaluations_agent_idx").on(t.agent_id),
   ],
 );
 
@@ -192,18 +257,82 @@ export const runs = pgTable(
     failure_reason: text(),
     input: text().notNull(),
     final_output: text(),
+    parent_run_id: uuid().references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
+    parent_tool_call_id: text(),
+    forked_from_run_id: uuid().references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
+    forked_at_seq: integer(),
+    evaluation_id: uuid().references(() => evaluations.id, { onDelete: "set null" }),
+    dataset_case_id: uuid().references(() => dataset_cases.id, { onDelete: "set null" }),
     created_at: ts(),
     started_at: timestamp({ withTimezone: true }),
     finished_at: timestamp({ withTimezone: true }),
   },
   (t) => [
     index("runs_status_idx").on(t.status),
+    index("runs_created_at_idx").on(t.created_at),
+    index("runs_parent_run_id_idx").on(t.parent_run_id),
+    index("runs_evaluation_id_idx").on(t.evaluation_id),
     check("runs_mode_check", sql`${t.mode} in ('api','playground','evaluation','chat')`),
     check(
       "runs_status_check",
       sql`${t.status} in ('queued','running','succeeded','failed','waiting_approval')`,
     ),
   ],
+);
+
+export const evaluation_scores = pgTable(
+  "evaluation_scores",
+  {
+    id: id(),
+    evaluation_id: uuid().notNull().references(() => evaluations.id, { onDelete: "cascade" }),
+    run_id: uuid().notNull().references(() => runs.id, { onDelete: "cascade" }),
+    dataset_case_id: uuid().references(() => dataset_cases.id, { onDelete: "set null" }),
+    score: smallint(),
+    reason: text().notNull().default(""),
+    created_at: ts(),
+  },
+  (t) => [
+    uniqueIndex("evaluation_scores_eval_run_unique").on(t.evaluation_id, t.run_id),
+    index("evaluation_scores_run_idx").on(t.run_id),
+    check("evaluation_scores_score_check", sql`${t.score} is null or (${t.score} >= 1 and ${t.score} <= 5)`),
+  ],
+);
+
+export const alert_rules = pgTable(
+  "alert_rules",
+  {
+    id: id(),
+    name: text().notNull(),
+    agent_id: uuid().references(() => agents.id, { onDelete: "set null" }),
+    window_minutes: integer().notNull().default(60),
+    metric: text().notNull(),
+    threshold: real().notNull(),
+    webhook_kind: text().notNull(),
+    webhook_url: text().notNull(),
+    enabled: boolean().notNull().default(true),
+    breach_since: timestamp({ withTimezone: true }),
+    created_at: ts(),
+    updated_at: ts(),
+  },
+  (t) => [
+    check("alert_rules_metric_check", sql`${t.metric} in ('error_rate','p95_latency','judge_score_drop')`),
+    check("alert_rules_webhook_kind_check", sql`${t.webhook_kind} in ('slack','wecom','dingtalk')`),
+  ],
+);
+
+export const alert_events = pgTable(
+  "alert_events",
+  {
+    id: id(),
+    rule_id: uuid().notNull().references(() => alert_rules.id, { onDelete: "cascade" }),
+    metric_value: real().notNull(),
+    threshold: real().notNull(),
+    window_minutes: integer().notNull(),
+    notified: boolean().notNull(),
+    error: text(),
+    fired_at: ts(),
+  },
+  (t) => [index("alert_events_rule_fired_idx").on(t.rule_id, t.fired_at)],
 );
 
 export const run_steps = pgTable(

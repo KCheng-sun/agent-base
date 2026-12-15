@@ -211,4 +211,25 @@ describe("流式回调与思考落库", () => {
     expect(outcome.steps[0]!.output).toEqual({ content: "直接回答", toolCalls: [] });
     expect(reasoning).toEqual([]);
   });
+
+  it("tool_call 与 tool_result 写入 callId；ToolResult.ref 落入 tool_result.input（Task 5.1）", async () => {
+    const call = { id: "call-42", name: "get_order", args: { order_id: "9" }, rawArgs: '{"order_id":"9"}' };
+    const outcome = await runAgentLoop({
+      model,
+      systemPrompt: "s",
+      userMessage: "u",
+      tools: [orderTool],
+      policy,
+      modelClient: new FakeModelClient([
+        turn({ toolCalls: [call], finishReason: "tool_calls" }),
+        turn({ content: "ok" }),
+      ]),
+      toolExecutor: new FakeToolExecutor([{ result: { ok: true, content: "found", ref: { runId: "child-9" } } }]),
+      store: new InMemoryRunStore(),
+    });
+    const tc = outcome.steps.find((s) => s.type === "tool_call")!;
+    const tr = outcome.steps.find((s) => s.type === "tool_result")!;
+    expect(tc.input).toEqual({ name: "get_order", args: { order_id: "9" }, callId: "call-42" });
+    expect(tr.input).toEqual({ name: "get_order", args: { order_id: "9" }, callId: "call-42", ref: { runId: "child-9" } });
+  });
 });

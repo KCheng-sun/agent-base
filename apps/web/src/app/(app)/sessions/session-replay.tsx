@@ -6,6 +6,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChatMessageView } from "@/components/chat/chat-message";
+import { SessionSummaryBanner } from "@/components/session-summary-banner";
 import { applyRunDetail, newAssistant, type ChatMessage, type ChatRunDetail } from "@/lib/chat-model";
 import { runModeLabel } from "@/lib/ui/labels";
 import { toast } from "sonner";
@@ -79,6 +80,7 @@ export function SessionReplay({ detail, updatedAtText }: { detail: SessionDetail
         </div>
       </header>
       <div className="grid gap-6 p-4 md:p-6">
+        <SessionSummaryBanner summary={session.summary} summarizedRounds={session.summarizedRounds} />
         {messages.map((m, i) => (
           <ChatMessageView key={i} message={m} onDecide={onDecide} />
         ))}

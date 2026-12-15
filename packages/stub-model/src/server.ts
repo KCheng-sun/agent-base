@@ -133,6 +133,25 @@ export interface StubOptions {
 }
 
 /** 启动一个 OpenAI 兼容的桩模型：按脚本顺序响应 /chat/completions，脚本耗尽后回显最后一条用户消息。 */
+const JUDGE_MARKER = "[AGENT_BASE_EVAL_JUDGE]";
+const SUMMARY_MARKER = "[AGENT_BASE_SUMMARY]";
+const SUBAGENT_TOOL_PREFIX = "run_subagent_";
+
+/** 脚本耗尽后的默认响应：评审 / 摘要 / 子智能体三类请求有确定性分支，其余回显最后一条用户消息。 */
+function defaultCompletion(body: RecordedRequest["body"]): ScriptedResponse {
+  const system = (body.messages ?? []).find((m) => (m as { role?: string }).role === "system") as { content?: unknown } | undefined;
+  const systemText = typeof system?.content === "string" ? system.content : "";
+  const user = lastUserContent(body);
+  if (systemText.startsWith(JUDGE_MARKER)) return text(JSON.stringify({ score: 4, reason: "stub：回答基本准确完整" }));
+  if (systemText.startsWith(SUMMARY_MARKER)) return text(`stub 摘要：${user.slice(0, 60)}`);
+  const tools = Array.isArray(body.tools) ? (body.tools as unknown[]) : [];
+  const sub = tools
+    .map((t) => (t as { function?: { name?: unknown } } | null)?.function?.name)
+    .find((n): n is string => typeof n === "string" && n.startsWith(SUBAGENT_TOOL_PREFIX));
+  if (sub) return toolCalls([{ name: sub, args: { input: user } }]);
+  return text(`stub: ${user}`);
+}
+
 export async function startStubModel(opts: StubOptions = {}): Promise<StubModel> {
   const queue: ScriptedResponse[] = [];
   const requests: RecordedRequest[] = [];
@@ -175,7 +194,7 @@ export async function startStubModel(opts: StubOptions = {}): Promise<StubModel>
     if (req.method === "POST" && url.pathname.endsWith("/chat/completions")) {
       const body = JSON.parse(raw) as RecordedRequest["body"];
       requests.push({ path: url.pathname, body });
-      const scripted = queue.shift() ?? text(`stub: ${lastUserContent(body)}`);
+      const scripted = queue.shift() ?? defaultCompletion(body);
       return send(res, scripted, body.stream === true);
     }
     res.writeHead(404, { "content-type": "application/json" });

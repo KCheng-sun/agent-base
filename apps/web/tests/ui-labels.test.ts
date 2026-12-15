@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { providerTypeSchema } from "@agent-base/core";
 import {
+  alertMetricLabel,
+  evaluationKindLabel,
+  evaluationStatus,
   providerTypeLabel,
   paramLocationLabel,
   runModeLabel,
@@ -9,6 +12,7 @@ import {
   stepTypeLabel,
   toolKindLabel,
   transportLabel,
+  webhookKindLabel,
 } from "@/lib/ui/labels";
 
 // 含下划线 / 连字符的取值是内部标识符，界面上必须换成文案
@@ -41,8 +45,14 @@ describe("枚举文案（ui-design-system：枚举值的展示文案）", () => 
       [toolKindLabel, { http: "HTTP", mcp: "MCP" }],
       [paramLocationLabel, { query: "查询参数", body: "请求体" }],
       [stepTypeLabel, { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" }],
-
+      [evaluationKindLabel, { offline: "离线评测", online: "在线抽样" }],
+      [alertMetricLabel, { error_rate: "错误率", p95_latency: "p95 延迟", judge_score_drop: "评审均分下降" }],
+      [webhookKindLabel, { slack: "Slack", wecom: "企业微信", dingtalk: "钉钉" }],
     ];
+    expect(evaluationStatus("running")).toEqual({ label: "评测中", variant: "info" });
+    expect(evaluationStatus("completed")).toEqual({ label: "已完成", variant: "success" });
+    expect(evaluationStatus("active")).toEqual({ label: "已启用", variant: "success" });
+    expect(evaluationStatus("paused")).toEqual({ label: "已暂停", variant: "secondary" });
     for (const [fn, known] of table) {
       for (const [value, text] of Object.entries(known)) {
         expect(fn(value), `${fn.name}(${value})`).toBe(text);

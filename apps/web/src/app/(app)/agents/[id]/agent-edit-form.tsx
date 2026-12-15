@@ -30,7 +30,19 @@ function PolicyField({ label, name, defaultValue, min, placeholder }: { label: s
   );
 }
 
-export function AgentEditForm({ agent, providers, tools, skills }: { agent: AgentView; providers: Provider[]; tools: Mount[]; skills: Mount[] }) {
+export function AgentEditForm({
+  agent,
+  providers,
+  tools,
+  skills,
+  subagents,
+}: {
+  agent: AgentView;
+  providers: Provider[];
+  tools: Mount[];
+  skills: Mount[];
+  subagents: Array<{ id: string; name: string; description: string; prodVersion: number }>;
+}) {
   const router = useRouter();
   const [providerId, setProviderId] = useState(agent.providerId);
   const [model, setModel] = useState(agent.model);
@@ -72,6 +84,7 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
             fallbackModel,
             toolIds: fd.getAll("toolIds").map(String),
             skillIds: fd.getAll("skillIds").map(String),
+            subagentIds: fd.getAll("subagentIds").map(String),
             policy,
           }),
         });
@@ -177,7 +190,7 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
 
       <section className="grid gap-4">
         <SectionTitle>挂载</SectionTitle>
-        <Card className="gap-6 px-6 md:grid md:grid-cols-2">
+        <Card className="gap-6 px-6 md:grid md:grid-cols-3">
           <div className="grid content-start gap-3">
             <span className="text-sm font-medium">工具</span>
             {tools.length === 0 ? <p className="text-sm text-muted-foreground">工具库为空。</p> : null}
@@ -210,6 +223,30 @@ export function AgentEditForm({ agent, providers, tools, skills }: { agent: Agen
                 ))}
               </div>
             ) : null}
+          </div>
+          <div className="grid content-start gap-3">
+            <span className="text-sm font-medium">子智能体</span>
+            {subagents.length === 0 ? (
+              <p className="text-sm text-muted-foreground">暂无其他已发布的智能体。</p>
+            ) : (
+              <div className="grid max-h-72 content-start gap-3 overflow-y-auto pr-1">
+                {subagents.map((sub) => (
+                  <div key={sub.id} className="flex items-start gap-3">
+                    <Checkbox
+                      id={`edit-subagent-${sub.id}`}
+                      name="subagentIds"
+                      value={sub.id}
+                      defaultChecked={agent.subagentIds.includes(sub.id)}
+                      className="mt-0.5"
+                    />
+                    <Label htmlFor={`edit-subagent-${sub.id}`} className="font-normal">
+                      {sub.name}
+                      <span className="text-muted-foreground">（v{sub.prodVersion}）</span>
+                    </Label>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
       </section>

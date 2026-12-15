@@ -159,19 +159,18 @@ test("运行列表：指标 + 筛选，详情展开 tool_result 看到完整参�
   await page.goto(`/runs/${okRunId}`);
   await expect(page.getByRole("heading", { name: /退款客服 · API 调用/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("退款已完成。")).toBeVisible();
-  // 步骤类型不显示内部标识符
-  await expect(page.locator("summary").first()).toContainText("#1 模型调用");
+  // 步骤类型不显示内部标识符（模型节点标为「思考」，工具节点标为「调用工具 xxx」）
+  const timeline = page.getByRole("region", { name: "步骤时间线" });
+  const model = timeline.locator('details[data-node-kind="model"][data-seq="1"]');
+  await expect(model.locator("summary")).toContainText("思考");
+  await expect(timeline.locator("summary").first()).not.toContainText("model_call");
 
-  // 展开 tool_result：完整参数与返回
-  const toolResult = page.locator("details[data-step-type=tool_result]");
-  await toolResult.locator("summary").click();
-  await expect(toolResult.getByText(/"amount": 200/)).toBeVisible();
-  await expect(toolResult.getByText(/退款成功：200 元/)).toBeVisible();
-
-  // tool_call 的入参也能展开
-  const toolCall = page.locator("details[data-step-type=tool_call]");
-  await toolCall.locator("summary").click();
-  await expect(toolCall.getByText(/refund_api/)).toBeVisible();
+  // 工具节点把调用与结果合在一起：展开即见完整参数与返回
+  const tool = timeline.locator('details[data-node-kind="tool"]');
+  await expect(tool.locator("summary")).toContainText("调用工具 refund_api");
+  await tool.locator("summary").click();
+  await expect(tool.getByText(/"amount": 200/)).toBeVisible();
+  await expect(tool.getByText(/退款成功：200 元/)).toBeVisible();
 });
 
 test("筛选：起止日期用日历弹层选择；选今天，今天的运行仍在列表里；可清除", async ({ page }) => {
@@ -249,10 +248,10 @@ test("运行详情：模型调用步骤展开可查看完整思考内容", async
 
   await page.goto(`/runs/${runId}`);
   const timeline = page.getByRole("region", { name: "步骤时间线" });
-  const model = timeline.locator('details[data-step-type="model_call"]');
+  const model = timeline.locator('details[data-node-kind="model"]');
   await expect(model).toBeVisible({ timeout: 60_000 });
   await model.locator("summary").click();
-  await expect(model.locator("[data-reasoning]")).toHaveText(new RegExp(reasoning));
-  // 没有思考内容的步骤（最终输出）不出现思考区块
-  await expect(timeline.locator('details[data-step-type="final"] [data-reasoning]')).toHaveCount(0);
+  await expect(model.locator("pre")).toHaveText(reasoning);
+  // 最终输出就是回答本身，不单列为节点：整条时间线只有这一个思考节点
+  await expect(timeline.locator("details")).toHaveCount(1);
 });

@@ -189,7 +189,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
             type: "tool_call",
             startedAt: new Date(),
             durationMs: 0,
-            input: { name: call.name, args: call.args },
+            input: { name: call.name, args: call.args, callId: call.id },
             output: null,
             error: null,
             tokens: null,
@@ -208,7 +208,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
           type: "tool_call",
           startedAt: toolStart,
           durationMs: 0,
-          input: { name: call.name, args: call.args },
+          input: { name: call.name, args: call.args, callId: call.id },
           output: null,
           error: null,
           tokens: null,
@@ -232,7 +232,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
             const timeoutMs = input.policy.perToolTimeoutMs;
             try {
               const raced = await Promise.race([
-                input.toolExecutor.execute(tool, call.args, { timeoutMs, signal: controller.signal }),
+                input.toolExecutor.execute(tool, call.args, { timeoutMs, signal: controller.signal, callId: call.id }),
                 new Promise<"timeout">((resolve) => {
                   timer = setTimeout(() => {
                     controller.abort();
@@ -257,7 +257,7 @@ export async function runAgentLoop(input: LoopInput): Promise<RunOutcome> {
           type: "tool_result",
           startedAt: new Date(),
           durationMs: Date.now() - t0,
-          input: { name: call.name, args: call.args },
+          input: { name: call.name, args: call.args, callId: call.id, ...(result.ref ? { ref: result.ref } : {}) },
           output: result.ok ? result.content : null,
           error: result.ok ? null : result.error,
           tokens: null,

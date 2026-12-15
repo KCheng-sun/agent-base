@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { ReplayStepError, replayMessagesBeforeStep, type AgentVersionConfig, type Message, type StepRecord } from "@agent-base/core";
 import type { ChatTarget } from "@/lib/chat-model";
 import { db } from "./db";
-import { agents, conversations, run_steps, runs } from "@agent-base/db/schema";
+import { computeRunMetrics } from "@agent-base/db";
+import { agents, conversations, evaluation_scores, evaluations, run_steps, runs } from "@agent-base/db/schema";
 import { resolveRunTarget } from "./invocation";
 import { touchSession } from "./sessions";
 
@@ -17,6 +19,8 @@ export interface RunListItem {
   tokens: number | null;
   executionMs: number | null;
   stepCount: number;
+  parentRunId: string | null;
+  forkedFromRunId: string | null;
   createdAt: Date;
   finishedAt: Date | null;
 }
@@ -38,10 +42,9 @@ export interface RunFilter {
   to?: Date;
 }
 
-const conditions = (filter: RunFilter, opts: { productionOnly?: boolean } = {}): SQL | undefined => {
+const conditions = (filter: RunFilter): SQL | undefined => {
   const list: Array<SQL> = [];
-  if (opts.productionOnly) list.push(inArray(runs.mode, ["api", "chat"]));
-  else if (filter.mode) list.push(eq(runs.mode, filter.mode));
+  if (filter.mode) list.push(eq(runs.mode, filter.mode));
   if (filter.agentId) list.push(eq(runs.agent_id, filter.agentId));
   if (filter.sessionId) list.push(eq(runs.session_id, filter.sessionId));
   if (filter.status) list.push(eq(runs.status, filter.status));
@@ -50,33 +53,22 @@ const conditions = (filter: RunFilter, opts: { productionOnly?: boolean } = {}):
   return list.length > 0 ? and(...list) : undefined;
 };
 
-/** 指标聚合（postgres percentile_cont 专有语法）：只统计正式使用（mode 为 api 或 chat）；时间/智能体过滤生效，status 与 mode 筛选不影响口径。 */
 async function computeMetrics(filter: RunFilter): Promise<RunMetrics> {
-  const where = conditions(filter, { productionOnly: true });
-  const query = sql`
-    select
-      count(*) filter (where runs.status = 'succeeded') as succeeded,
-      count(*) filter (where runs.status = 'failed') as failed,
-      avg((select count(*) from run_steps s where s.run_id = runs.id)) as avg_steps,
-      avg((runs.token_usage ->> 'totalTokens')::numeric) as avg_tokens,
-      percentile_cont(0.95) within group (order by runs.execution_ms) as p95_ms
-    from runs
-    where ${where ?? sql`true`}`;
-  const res = (await db.execute(query)) as unknown as {
-    rows: Array<{ succeeded: string; failed: string; avg_steps: string | null; avg_tokens: string | null; p95_ms: string | null }>;
-  };
-  const r = res.rows[0];
-  const succeeded = Number(r?.succeeded ?? 0);
-  const failed = Number(r?.failed ?? 0);
+  const m = await computeRunMetrics(db, {
+    agentId: filter.agentId,
+    sessionId: filter.sessionId,
+    from: filter.from,
+    to: filter.to,
+  });
   return {
-    successRate: succeeded + failed > 0 ? succeeded / (succeeded + failed) : null,
-    avgSteps: r?.avg_steps != null ? Number(r.avg_steps) : null,
-    avgTokens: r?.avg_tokens != null ? Number(r.avg_tokens) : null,
-    p95Ms: r?.p95_ms != null ? Number(r.p95_ms) : null,
+    successRate: m.successRate,
+    avgSteps: m.avgSteps,
+    avgTokens: m.avgTokens,
+    p95Ms: m.p95Ms,
   };
 }
 
-export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]; metrics: RunMetrics }> {
+export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]; metrics: RunMetrics; summary: string | null; summarizedRounds: number }> {
   const where = conditions(filter);
   const rows = await db
     .select({
@@ -90,6 +82,8 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
       failureReason: runs.failure_reason,
       tokenUsage: runs.token_usage,
       executionMs: runs.execution_ms,
+      parentRunId: runs.parent_run_id,
+      forkedFromRunId: runs.forked_from_run_id,
       createdAt: runs.created_at,
       finishedAt: runs.finished_at,
       stepCount: sql<number>`(select count(*) from run_steps s where s.run_id = ${runs.id})`,
@@ -99,7 +93,13 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
     .where(where ?? sql`true`)
     .orderBy(desc(runs.created_at));
   const metrics = await computeMetrics(filter);
+  // 对话弹窗还原会话时顺带摘要（session-summary spec「摘要可见」）；其它列表查询不查会话表
+  const [conv] = filter.sessionId
+    ? await db.select({ summary: conversations.summary, summarizedRounds: conversations.summarized_rounds }).from(conversations).where(eq(conversations.id, filter.sessionId)).limit(1)
+    : [];
   return {
+    summary: conv?.summary ?? null,
+    summarizedRounds: conv?.summarizedRounds ?? 0,
     runs: rows.map((r) => ({
       id: r.id,
       agentId: r.agentId,
@@ -112,6 +112,8 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
       tokens: (r.tokenUsage as { totalTokens?: number } | null)?.totalTokens ?? null,
       executionMs: r.executionMs,
       stepCount: Number(r.stepCount),
+      parentRunId: r.parentRunId,
+      forkedFromRunId: r.forkedFromRunId,
       createdAt: r.createdAt,
       finishedAt: r.finishedAt,
     })),
@@ -121,7 +123,7 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
 
 export interface RunStepItem {
   seq: number;
-  type: string;
+  type: StepRecord["type"];
   startedAt: Date;
   durationMs: number;
   tokens: Record<string, number> | null;
@@ -136,8 +138,29 @@ export interface PendingApprovalView {
   toolCalls: Array<{ call: { id: string; name: string; args: Record<string, unknown> }; sensitive: boolean }>;
 }
 
+export interface RunEvaluationScoreView {
+  evaluationId: string;
+  evaluationName: string;
+  score: number | null;
+  reason: string;
+}
+
+export interface RunLinkView {
+  id: string;
+  agentName: string;
+  status: string;
+}
+
 export interface RunDetail {
-  run: RunListItem & { tokens: number | null; pendingApproval: PendingApprovalView | null };
+  run: RunListItem & {
+    tokens: number | null;
+    pendingApproval: PendingApprovalView | null;
+    evaluationScore: RunEvaluationScoreView | null;
+    childRuns: RunLinkView[];
+    forkedFromRunId: string | null;
+    forkedAtSeq: number | null;
+    forkedRuns: RunLinkView[];
+  };
   steps: RunStepItem[];
 }
 
@@ -154,6 +177,9 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
       failureReason: runs.failure_reason,
       tokenUsage: runs.token_usage,
       executionMs: runs.execution_ms,
+      parentRunId: runs.parent_run_id,
+      forkedFromRunId: runs.forked_from_run_id,
+      forkedAtSeq: runs.forked_at_seq,
       createdAt: runs.created_at,
       finishedAt: runs.finished_at,
       pendingApproval: runs.pending_approval,
@@ -162,7 +188,34 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     .innerJoin(agents, eq(agents.id, runs.agent_id))
     .where(eq(runs.id, runId));
   if (!row) return null;
-  const listed: RunListItem & { tokens: number | null; pendingApproval: PendingApprovalView | null } = {
+  const [scoreRow, childRows, forkedRows] = await Promise.all([
+    db
+      .select({
+        evaluationId: evaluation_scores.evaluation_id,
+        evaluationName: evaluations.name,
+        score: evaluation_scores.score,
+        reason: evaluation_scores.reason,
+      })
+      .from(evaluation_scores)
+      .innerJoin(evaluations, eq(evaluations.id, evaluation_scores.evaluation_id))
+      .where(eq(evaluation_scores.run_id, runId))
+      .orderBy(desc(evaluation_scores.created_at))
+      .limit(1)
+      .then((rs) => rs[0] ?? null),
+    db
+      .select({ id: runs.id, agentName: agents.name, status: runs.status })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agent_id))
+      .where(eq(runs.parent_run_id, runId))
+      .orderBy(asc(runs.created_at)),
+    db
+      .select({ id: runs.id, agentName: agents.name, status: runs.status })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agent_id))
+      .where(eq(runs.forked_from_run_id, runId))
+      .orderBy(asc(runs.created_at)),
+  ]);
+  const listed: RunDetail["run"] = {
     id: row.id,
     agentId: row.agentId,
     agentName: row.agentName,
@@ -174,16 +227,22 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     tokens: (row.tokenUsage as { totalTokens?: number } | null)?.totalTokens ?? null,
     executionMs: row.executionMs,
     stepCount: 0,
+    parentRunId: row.parentRunId,
     createdAt: row.createdAt,
     finishedAt: row.finishedAt,
     pendingApproval: (row.pendingApproval ?? null) as PendingApprovalView | null,
+    evaluationScore: scoreRow,
+    childRuns: childRows,
+    forkedFromRunId: row.forkedFromRunId,
+    forkedAtSeq: row.forkedAtSeq,
+    forkedRuns: forkedRows,
   };
   const stepRows = await db.select().from(run_steps).where(eq(run_steps.run_id, runId)).orderBy(asc(run_steps.seq));
   return {
     run: listed,
     steps: stepRows.map((r) => ({
       seq: r.seq,
-      type: r.type,
+      type: r.type as StepRecord["type"],
       startedAt: r.started_at,
       durationMs: r.duration_ms,
       tokens: (r.tokens ?? null) as Record<string, number> | null,
@@ -198,6 +257,58 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
 export async function runExists(runId: string): Promise<boolean> {
   const rows = await db.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).limit(1);
   return rows.length > 0;
+}
+
+/**
+ * 从源运行第 seq 步（model_call / tool_call）派生一条调试运行（run-fork spec）：
+ * 复制源运行的版本 / 快照 / 策略 / 输入，mode=playground、不关联会话，
+ * messages 用 replayMessagesBeforeStep 预填到该步之前；不预批准任何工具，sensitive 重新审批。
+ */
+export async function forkRun(runId: string, seq: number): Promise<{ id: string } | { error: string } | undefined> {
+  const [src] = await db
+    .select()
+    .from(runs)
+    .where(eq(runs.id, runId));
+  if (!src) return undefined;
+  const stepRows = (await db.select().from(run_steps).where(eq(run_steps.run_id, runId)).orderBy(asc(run_steps.seq))) as Array<
+    Omit<typeof run_steps.$inferSelect, "type"> & { type: StepRecord["type"] }
+  >;
+  const config = (src.agent_version_id ? undefined : (src.snapshot as AgentVersionConfig | null)) ?? null;
+  // 已发布版本的运行没有行内快照：从 agent_versions 取（与 resolveRun 一致）
+  let systemPrompt = config?.systemPrompt ?? "";
+  if (src.agent_version_id) {
+    const { agent_versions } = await import("@agent-base/db/schema");
+    const [v] = await db.select().from(agent_versions).where(eq(agent_versions.id, src.agent_version_id));
+    systemPrompt = (v?.config as AgentVersionConfig | undefined)?.systemPrompt ?? "";
+  }
+  const baseMessages: Message[] = [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: src.input },
+  ];
+  let messages: Message[];
+  try {
+    messages = replayMessagesBeforeStep(baseMessages, stepRows, seq);
+  } catch (e) {
+    if (e instanceof ReplayStepError) return { error: e.message };
+    throw e;
+  }
+  const [row] = await db
+    .insert(runs)
+    .values({
+      agent_id: src.agent_id,
+      agent_version_id: src.agent_version_id,
+      snapshot: src.snapshot,
+      mode: "playground",
+      status: "queued",
+      session_id: null,
+      policy: src.policy as Record<string, unknown>,
+      input: src.input,
+      messages: messages as unknown as Array<Record<string, unknown>>,
+      forked_from_run_id: runId,
+      forked_at_seq: seq,
+    })
+    .returning({ id: runs.id });
+  return { id: row!.id };
 }
 
 /** 批准：waiting_approval → queued 并清空领取信息（原子条件更新；非 waiting 返回 null）。 */

@@ -62,7 +62,7 @@ describe("0002 迁移：会话元数据与 API key 密文", () => {
     );
 
     const { applied } = await migrate({ connectionString: TEST_DATABASE_URL, migrationsDir: MIGRATIONS_DIR });
-    expect(applied).toEqual([NEW_MIGRATION]);
+    expect(applied).toContain(NEW_MIGRATION);
 
     // 新列
     const { rows: colRows } = await client.query<{ column_name: string; is_nullable: string }>(

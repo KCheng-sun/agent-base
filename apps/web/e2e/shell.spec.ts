@@ -35,8 +35,8 @@ test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与�
   // 登录时页面已按空列表渲染过，API 造完数据要刷新
   await page.reload();
 
-  // 两组：常用四项 + 管理组两项（admin）
-  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "Skill 库", "模型供应商", "工具库"]);
+  // 两组：常用六项（含评测与告警）+ 管理组两项（admin）
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "评测", "告警", "Skill 库", "模型供应商", "工具库"]);
   await expect(nav(page).getByText("管理", { exact: true })).toBeVisible();
 
   // 页头：恰一个一级标题；切换按钮与标题、主操作在同一行，主操作在右侧
@@ -70,7 +70,7 @@ test("外壳：独立 Playground 页已移除，/playground 重定向到智能�
 test("外壳：member 的侧边栏没有管理组", async ({ page, request }) => {
   await request.post("/api/users", { data: { email: "m@example.com", password: "member-password" } });
   await loginAs(page, "m@example.com", "member-password");
-  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "Skill 库"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "评测", "告警", "Skill 库"]);
   await expect(nav(page).getByText("管理", { exact: true })).toHaveCount(0);
 });
 

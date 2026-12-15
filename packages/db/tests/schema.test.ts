@@ -16,13 +16,20 @@ const TABLES = [
   "agents",
   "agent_tools",
   "agent_skills",
+  "agent_subagents",
   "agent_versions",
   "conversations",
   "runs",
   "run_steps",
+  "datasets",
+  "dataset_cases",
+  "evaluations",
+  "evaluation_scores",
+  "alert_rules",
+  "alert_events",
 ];
 
-// design.md D2 / D5 / D7 要求的列
+// design.md D2 / D5 / D7 与 iteration-2 要求的列
 const REQUIRED_COLUMNS: Record<string, string[]> = {
   runs: [
     "id",
@@ -43,7 +50,48 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
     "failure_reason",
     "input",
     "final_output",
+    "parent_run_id",
+    "parent_tool_call_id",
+    "forked_from_run_id",
+    "forked_at_seq",
+    "evaluation_id",
+    "dataset_case_id",
   ],
+  conversations: ["id", "agent_id", "title", "mode", "summary", "summarized_rounds", "deleted_at", "created_at", "updated_at"],
+  datasets: ["id", "name", "description", "created_at", "updated_at"],
+  dataset_cases: ["id", "dataset_id", "input", "expected", "created_at"],
+  evaluations: [
+    "id",
+    "name",
+    "kind",
+    "agent_id",
+    "agent_version_id",
+    "dataset_id",
+    "judge_model_json",
+    "rubric",
+    "sample_rate",
+    "status",
+    "last_scanned_at",
+    "created_at",
+    "finished_at",
+  ],
+  evaluation_scores: ["id", "evaluation_id", "run_id", "dataset_case_id", "score", "reason", "created_at"],
+  alert_rules: [
+    "id",
+    "name",
+    "agent_id",
+    "window_minutes",
+    "metric",
+    "threshold",
+    "webhook_kind",
+    "webhook_url",
+    "enabled",
+    "breach_since",
+    "created_at",
+    "updated_at",
+  ],
+  alert_events: ["id", "rule_id", "metric_value", "threshold", "window_minutes", "notified", "error", "fired_at"],
+  agent_subagents: ["agent_id", "subagent_id"],
   agent_versions: ["id", "agent_id", "version", "config"],
   run_steps: ["id", "run_id", "seq", "type", "started_at", "duration_ms", "input", "output", "error", "tokens", "model"],
   model_providers: ["id", "name", "type", "base_url", "api_key_enc", "models", "created_at", "updated_at"],
@@ -71,12 +119,49 @@ describe("schema", () => {
   });
   afterAll(() => client.end());
 
-  it("包含全部 14 张表", async () => {
+  it("包含全部 21 张表", async () => {
     const { rows } = await client.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
     );
     const present = new Set(rows.map((r) => r.table_name));
     for (const t of TABLES) expect(present.has(t), `缺少表 ${t}`).toBe(true);
+  });
+
+  it("conversations 死列 messages 已删除，runs 有迭代 2 索引，evaluations 在线唯一约束生效", async () => {
+    const convCols = new Set(await columnsOf("conversations"));
+    expect(convCols.has("messages")).toBe(false);
+
+    const { rows: idxs } = await client.query<{ indexname: string }>(
+      "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'runs'",
+    );
+    const idxNames = new Set(idxs.map((r) => r.indexname));
+    expect(idxNames.has("runs_created_at_idx")).toBe(true);
+    expect(idxNames.has("runs_parent_run_id_idx")).toBe(true);
+    expect(idxNames.has("runs_evaluation_id_idx")).toBe(true);
+
+    const provider = await client.query(
+      "INSERT INTO model_providers (name, type, base_url, api_key_enc, models) VALUES ('p-eval', 'openai-compatible', 'http://x', 'enc', '[]') RETURNING id",
+    );
+    const agent = await client.query(
+      "INSERT INTO agents (name, provider_id, model, policy) VALUES ('a-eval', $1, 'm', '{}') RETURNING id",
+      [provider.rows[0].id],
+    );
+    const aid = agent.rows[0].id;
+    await client.query(
+      "INSERT INTO evaluations (name, kind, agent_id, judge_model_json, rubric, sample_rate, status) VALUES ('e1', 'online', $1, '{}', 'r', 0.5, 'active')",
+      [aid],
+    );
+    await expect(
+      client.query(
+        "INSERT INTO evaluations (name, kind, agent_id, judge_model_json, rubric, sample_rate, status) VALUES ('e2', 'online', $1, '{}', 'r', 0.5, 'active')",
+        [aid],
+      ),
+    ).rejects.toThrow(/unique|duplicate/i);
+    // paused 不冲突
+    await client.query(
+      "INSERT INTO evaluations (name, kind, agent_id, judge_model_json, rubric, sample_rate, status) VALUES ('e3', 'online', $1, '{}', 'r', 0.5, 'paused')",
+      [aid],
+    );
   });
 
   for (const [table, cols] of Object.entries(REQUIRED_COLUMNS)) {

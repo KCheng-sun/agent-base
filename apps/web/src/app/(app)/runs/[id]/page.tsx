@@ -7,24 +7,18 @@ import { SectionTitle } from "@/components/section-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { runModeLabel, runStatus, stepTypeLabel } from "@/lib/ui/labels";
-import { getRun, type RunStepItem } from "@/lib/server/runs";
+import { runModeLabel, runStatus } from "@/lib/ui/labels";
+import { listDatasets } from "@/lib/server/datasets";
+import { getRun } from "@/lib/server/runs";
+import { buildProcessTree } from "@agent-base/core";
+import { ProcessTree } from "@/components/process-tree";
 import { RunApprovalActions } from "./run-approval-actions";
+import { RunToCaseDialog } from "./run-to-case-dialog";
 
 export const metadata: Metadata = { title: "运行详情 · Agent Base" };
 
 export const dynamic = "force-dynamic";
 
-function json(value: unknown): string {
-  return value === null || value === undefined ? "—" : JSON.stringify(value, null, 2);
-}
-
-/** 模型调用的思考内容（推理模型的 reasoning）；其余步骤或没有思考时为空串。 */
-function reasoningOf(step: RunStepItem): string {
-  if (step.type !== "model_call" || !step.output || typeof step.output !== "object") return "";
-  const reasoning = (step.output as { reasoning?: unknown }).reasoning;
-  return typeof reasoning === "string" ? reasoning : "";
-}
 
 export default async function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
@@ -37,7 +31,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
     );
   }
   const { id } = await params;
-  const detail = await getRun(id);
+  const [detail, datasets] = await Promise.all([getRun(id), listDatasets()]);
   if (!detail) {
     return (
       <div className="grid gap-6">
@@ -54,15 +48,67 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
         <PageHeader
           title={`${run.agentName} · ${runModeLabel(run.mode)}`}
           actions={
-            <Link href="/runs" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
-              运行记录
-            </Link>
+            <div className="flex items-center gap-3">
+              <RunToCaseDialog
+                runId={run.id}
+                runInput={run.input}
+                datasets={datasets.map((d) => ({ id: d.id, name: d.name }))}
+              />
+              <Link href="/runs" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
+                运行记录
+              </Link>
+            </div>
           }
           description={run.finishedAt ? `结束于 ${new Date(run.finishedAt).toLocaleString("zh-CN")}` : `创建于 ${new Date(run.createdAt).toLocaleString("zh-CN")}`}
         />
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant={status.variant}>{status.label}</Badge>
+          {run.parentRunId ? (
+            <Badge variant="secondary">
+              <Link href={`/runs/${run.parentRunId}`} className="hover:underline">
+                子运行（父运行 {run.parentRunId.slice(0, 8)}）
+              </Link>
+            </Badge>
+          ) : null}
+          {run.forkedFromRunId ? (
+            <Badge variant="secondary">
+              <Link href={`/runs/${run.forkedFromRunId}`} className="hover:underline">
+                派生自 {run.forkedFromRunId.slice(0, 8)}
+                {run.forkedAtSeq ? ` #${run.forkedAtSeq}` : ""}
+              </Link>
+            </Badge>
+          ) : null}
+          {run.evaluationScore ? (
+            <Badge variant="info">
+              <Link href={`/evaluations/${run.evaluationScore.evaluationId}`} className="hover:underline">
+                评审：{run.evaluationScore.score ?? "—"} 分
+              </Link>
+            </Badge>
+          ) : null}
         </div>
+        {run.childRuns.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>子运行：</span>
+            {run.childRuns.map((c) => (
+              <Link key={c.id} href={`/runs/${c.id}`} className="underline underline-offset-3 hover:text-foreground">
+                {c.agentName}（{runStatus(c.status).label}）
+              </Link>
+            ))}
+          </div>
+        ) : null}
+        {run.forkedRuns.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>由此派生的重跑：</span>
+            {run.forkedRuns.map((f) => (
+              <Link key={f.id} href={`/runs/${f.id}`} className="underline underline-offset-3 hover:text-foreground">
+                {f.id.slice(0, 8)}（{runStatus(f.status).label}）
+              </Link>
+            ))}
+          </div>
+        ) : null}
+        {run.evaluationScore?.reason ? (
+          <p className="text-sm text-muted-foreground">评审理由：{run.evaluationScore.reason}</p>
+        ) : null}
         {run.status === "failed" && run.failureReason ? (
           <Alert variant="destructive">
             <AlertTitle>运行失败</AlertTitle>
@@ -107,48 +153,13 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
       </section>
 
       <section className="grid gap-2" aria-label="步骤时间线">
-        <SectionTitle>步骤时间线</SectionTitle>
-        <ol className="grid gap-2">
-          {steps.map((s) => (
-            <li key={s.seq}>
-              <details className="rounded-lg border p-4" data-step-type={s.type}>
-                <summary className="cursor-pointer text-sm">
-                  <span className="font-medium">
-                    #{s.seq} {stepTypeLabel(s.type)}
-                  </span>
-                  {s.model ? <span className="text-muted-foreground"> · {s.model}</span> : null}
-                  <span className="text-muted-foreground tabular-nums"> · {s.durationMs} ms</span>
-                  {s.tokens ? <span className="text-muted-foreground tabular-nums"> · {s.tokens.totalTokens} Token</span> : null}
-                  {s.error ? <span className="text-destructive"> · 错误：{s.error}</span> : null}
-                </summary>
-                <div className="mt-3 grid gap-3 text-sm">
-                  {reasoningOf(s) ? (
-                    <div className="grid gap-1" data-reasoning>
-                      <span className="text-xs text-muted-foreground">思考过程</span>
-                      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{reasoningOf(s)}</pre>
-                    </div>
-                  ) : null}
-                  {s.type === "model_call" || s.type === "final" ? null : (
-                    <div className="grid gap-1">
-                      <span className="text-xs text-muted-foreground">输入</span>
-                      <pre className="overflow-auto rounded bg-muted p-2 text-xs">{json(s.input)}</pre>
-                    </div>
-                  )}
-                  <div className="grid gap-1">
-                    <span className="text-xs text-muted-foreground">输出</span>
-                    <pre className="overflow-auto rounded bg-muted p-2 text-xs">{json(s.output)}</pre>
-                  </div>
-                  {s.tokens ? (
-                    <div className="grid gap-1">
-                      <span className="text-xs text-muted-foreground">Token</span>
-                      <pre className="overflow-auto rounded bg-muted p-2 text-xs">{json(s.tokens)}</pre>
-                    </div>
-                  ) : null}
-                </div>
-              </details>
-            </li>
-          ))}
-        </ol>
+        <SectionTitle>
+          步骤时间线 · 模型重试已归并，子智能体节点可展开
+        </SectionTitle>
+        <ProcessTree
+          runId={run.id}
+          nodes={buildProcessTree(steps, { runStatus: run.status, failureReason: run.failureReason })}
+        />
       </section>
     </div>
   );

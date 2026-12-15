@@ -137,3 +137,31 @@ describe("stream: true（OpenAI 分块协议）", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
   });
 });
+
+describe("迭代 2 确定性分支（脚本耗尽时）", () => {
+  it("judge 提示词 → 返回 {score:4, reason}", async () => {
+    await stub.reset();
+    const res = await chat({ messages: [{ role: "system", content: "[AGENT_BASE_EVAL_JUDGE] 你是裁判" }, { role: "user", content: "评一下" }] });
+    const json = (await res.json()) as { choices: Array<{ message: { content: string } }> };
+    expect(JSON.parse(json.choices[0]!.message.content)).toEqual({ score: 4, reason: "stub：回答基本准确完整" });
+  });
+
+  it("摘要提示词 → 返回固定摘要", async () => {
+    await stub.reset();
+    const res = await chat({ messages: [{ role: "system", content: "[AGENT_BASE_SUMMARY] 你是摘要助手" }, { role: "user", content: "第 1–3 轮" }] });
+    const json = (await res.json()) as { choices: Array<{ message: { content: string } }> };
+    expect(json.choices[0]!.message.content).toContain("stub 摘要");
+  });
+
+  it("请求带 run_subagent_* 工具 → 发起一次子智能体调用", async () => {
+    await stub.reset();
+    const res = await chat({
+      tools: [{ type: "function", function: { name: "run_subagent_research", description: "d", parameters: { type: "object", properties: { input: { type: "string" } } } } }],
+      messages: [{ role: "user", content: "帮我调研" }],
+    });
+    const json = (await res.json()) as { choices: Array<{ message: { tool_calls?: Array<{ function: { name: string; arguments: string } }> } }> };
+    const tc = json.choices[0]!.message.tool_calls![0]!;
+    expect(tc.function.name).toBe("run_subagent_research");
+    expect(JSON.parse(tc.function.arguments)).toEqual({ input: "帮我调研" });
+  });
+});

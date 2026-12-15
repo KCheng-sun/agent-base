@@ -97,6 +97,13 @@ test.describe("空状态", () => {
     await shot(page, "skills-empty");
   });
 
+  test("评测与告警为空", async ({ page }) => {
+    await open(page, "/evaluations", "评测");
+    await shot(page, "evaluations-empty");
+    await open(page, "/alerts", "告警");
+    await shot(page, "alerts-empty");
+  });
+
   test("智能体为空（已有供应商）", async ({ page, request }) => {
     await postJson(request, "/api/model-providers", STUB);
     await open(page, "/agents", "还没有智能体");

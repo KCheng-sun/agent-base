@@ -75,6 +75,14 @@ export function startStub(): Promise<void> {
         const attachBlock = typeof systemText === "string" ? systemText.slice(systemText.lastIndexOf("可用附件")) : "";
         const filename = /^- (references\/\S+\.md)$/m.exec(attachBlock)?.[1] ?? /^- (\S+)$/m.exec(attachBlock)?.[1];
         const hasRead = parsed.tools?.some((t) => t.function.name === "read_skill_attachment") ?? false;
+        // 迭代 2 确定性分支（与 packages/stub-model 一致）：评审 → 固定分；摘要 → 固定摘要；子智能体工具 → 发起一次调用
+        const judge = typeof systemText === "string" && systemText.startsWith("[AGENT_BASE_EVAL_JUDGE]");
+        const summary = typeof systemText === "string" && systemText.startsWith("[AGENT_BASE_SUMMARY]");
+        const sub = parsed.tools?.map((t) => t.function.name).find((n) => n.startsWith("run_subagent_"));
+
+        if (judge) return sseCompletion(res, { content: JSON.stringify({ score: 4, reason: "stub：回答基本准确完整" }) });
+        if (summary) return sseCompletion(res, { content: "stub 摘要：用户叫小明。" });
+        if (sub && !called("call_sub")) return sseCompletion(res, { toolCalls: [{ id: "call_sub", name: sub, args: { input: userText } }] });
         // 带「参考」就只读附件、不查时间
         const wantsRef = userText.includes("参考") && hasRead;
         const step = wantsRef && skillName && filename && !called("call_read")

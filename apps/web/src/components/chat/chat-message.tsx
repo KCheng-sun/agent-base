@@ -28,7 +28,7 @@ export function ChatMessageView({ message, onDecide }: Props) {
         </p>
       ) : null}
       <ReasoningBox message={m} />
-      <ProcessPanel items={items} phase={m.phase} />
+      <ProcessPanel steps={m.steps} phase={m.phase} runId={m.runId} />
       <ApprovalCard message={m} onDecide={onDecide} />
       {m.text ? (
         <div className="chat-markdown grid gap-2">

@@ -1,13 +1,31 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
-import type { agentCreateSchema, agentUpdateSchema, runPolicySchema, AgentToolSnapshot, AgentVersionConfig } from "@agent-base/core";
-import { agent_skills, agent_tools, agent_versions, agents, skill_attachments, skills, tools } from "@agent-base/db/schema";
+import {
+  detectSubagentCycle,
+  validateSubagentSlugs,
+  type AgentToolSnapshot,
+  type AgentVersionConfig,
+  type agentCreateSchema,
+  type agentUpdateSchema,
+  runPolicySchema,
+  type SubagentSnapshot,
+} from "@agent-base/core";
+import {
+  agent_skills,
+  agent_subagents,
+  agent_tools,
+  agent_versions,
+  agents,
+  skill_attachments,
+  skills,
+  tools,
+} from "@agent-base/db/schema";
 import { cipher } from "./cipher";
 import { db } from "./db";
 
-export type AgentCreate = z.infer<typeof agentCreateSchema>;
-export type AgentUpdate = z.infer<typeof agentUpdateSchema>;
+export type AgentCreate = z.input<typeof agentCreateSchema>;
+export type AgentUpdate = z.input<typeof agentUpdateSchema>;
 type AgentRow = typeof agents.$inferSelect;
 export type RunPolicy = z.infer<typeof runPolicySchema>;
 
@@ -22,6 +40,7 @@ export interface AgentView {
   fallbackModel: string | null;
   toolIds: string[];
   skillIds: string[];
+  subagentIds: string[];
   policy: RunPolicy;
   productionVersionId: string | null;
   hasApiKey: boolean;
@@ -33,12 +52,17 @@ const isFkViolation = (e: unknown): boolean => {
   const err = e as { code?: string; cause?: { code?: string } };
   return err?.code === "23503" || err?.cause?.code === "23503";
 };
-async function mountsOf(agentId: string): Promise<{ toolIds: string[]; skillIds: string[] }> {
-  const [toolRows, skillRows] = await Promise.all([
+async function mountsOf(agentId: string): Promise<{ toolIds: string[]; skillIds: string[]; subagentIds: string[] }> {
+  const [toolRows, skillRows, subRows] = await Promise.all([
     db.select({ toolId: agent_tools.tool_id }).from(agent_tools).where(eq(agent_tools.agent_id, agentId)),
     db.select({ skillId: agent_skills.skill_id }).from(agent_skills).where(eq(agent_skills.agent_id, agentId)),
+    db.select({ subagentId: agent_subagents.subagent_id }).from(agent_subagents).where(eq(agent_subagents.agent_id, agentId)),
   ]);
-  return { toolIds: toolRows.map((r) => r.toolId), skillIds: skillRows.map((r) => r.skillId) };
+  return {
+    toolIds: toolRows.map((r) => r.toolId),
+    skillIds: skillRows.map((r) => r.skillId),
+    subagentIds: subRows.map((r) => r.subagentId),
+  };
 }
 
 const toView = async (row: AgentRow): Promise<AgentView> => ({
@@ -71,7 +95,13 @@ export async function getAgent(id: string): Promise<AgentView | undefined> {
   return row ? toView(row) : undefined;
 }
 
-async function setMounts(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], agentId: string, toolIds: string[], skillIds: string[]) {
+async function setMounts(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  agentId: string,
+  toolIds: string[],
+  skillIds: string[],
+  subagentIds: string[],
+) {
   await tx.delete(agent_tools).where(eq(agent_tools.agent_id, agentId));
   if (toolIds.length) {
     await tx.insert(agent_tools).values(toolIds.map((toolId) => ({ agent_id: agentId, tool_id: toolId })));
@@ -80,10 +110,73 @@ async function setMounts(tx: Parameters<Parameters<typeof db.transaction>[0]>[0]
   if (skillIds.length) {
     await tx.insert(agent_skills).values(skillIds.map((skillId) => ({ agent_id: agentId, skill_id: skillId })));
   }
+  await tx.delete(agent_subagents).where(eq(agent_subagents.agent_id, agentId));
+  if (subagentIds.length) {
+    await tx.insert(agent_subagents).values(subagentIds.map((subagentId) => ({ agent_id: agentId, subagent_id: subagentId })));
+  }
+}
+
+/**
+ * 草稿挂载子智能体的校验：已发布、非自己、slug 不冲突、不形成环。
+ * 返回 null 表示通过，否则为错误文案（调用方转 409）。
+ */
+async function validateSubagents(agentId: string, subagentIds: string[]): Promise<string | null> {
+  if (!subagentIds.length) return null;
+  if (subagentIds.includes(agentId)) return "不能挂载自己作为子智能体";
+  const rows = await db
+    .select({ id: agents.id, name: agents.name, productionVersionId: agents.production_version_id })
+    .from(agents)
+    .where(and(inArray(agents.id, subagentIds), isNull(agents.deleted_at)));
+  if (rows.length !== new Set(subagentIds).size) return "引用的子智能体不存在";
+  const unpublished = rows.filter((r) => !r.productionVersionId);
+  if (unpublished.length) {
+    return `子智能体「${unpublished.map((r) => r.name).join("、")}」尚未发布`;
+  }
+  const slugErr = validateSubagentSlugs(
+    rows.map((r) => r.name),
+    rows.map((r) => r.id),
+  );
+  if (slugErr) return slugErr;
+
+  // 全图 DFS：读所有未删除智能体的草稿关系，再把本次变更叠加进去
+  const allEdges = await db
+    .select({ parentId: agent_subagents.agent_id, childId: agent_subagents.subagent_id })
+    .from(agent_subagents)
+    .innerJoin(agents, eq(agents.id, agent_subagents.agent_id))
+    .where(isNull(agents.deleted_at));
+  const graph: Record<string, string[]> = {};
+  for (const e of allEdges) graph[e.parentId] = [...(graph[e.parentId] ?? []), e.childId];
+  graph[agentId] = subagentIds;
+  const cycle = detectSubagentCycle(graph);
+  if (cycle) {
+    const names = await db
+      .select({ id: agents.id, name: agents.name })
+      .from(agents)
+      .where(inArray(agents.id, cycle));
+    const nameOf = new Map(names.map((n) => [n.id, n.name]));
+    return `子智能体存在循环引用：${cycle.map((id) => nameOf.get(id) ?? id).join(" → ")}`;
+  }
+  return null;
 }
 
 export async function createAgent(input: AgentCreate): Promise<AgentView | { error: string }> {
+  const subagentIds = input.subagentIds ?? [];
   try {
+    // 新建时 agentId 尚未生成：只校验子智能体已发布与 slug；自引用/环在 update 时校验
+    if (subagentIds.length) {
+      const rows = await db
+        .select({ id: agents.id, name: agents.name, productionVersionId: agents.production_version_id })
+        .from(agents)
+        .where(and(inArray(agents.id, subagentIds), isNull(agents.deleted_at)));
+      if (rows.length !== new Set(subagentIds).size) return { error: "引用的子智能体不存在" };
+      const unpublished = rows.filter((r) => !r.productionVersionId);
+      if (unpublished.length) return { error: `子智能体「${unpublished.map((r) => r.name).join("、")}」尚未发布` };
+      const slugErr = validateSubagentSlugs(
+        rows.map((r) => r.name),
+        rows.map((r) => r.id),
+      );
+      if (slugErr) return { error: slugErr };
+    }
     // toView 读挂载行用的另一个连接，须在事务提交后再查
     const row = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -96,11 +189,11 @@ export async function createAgent(input: AgentCreate): Promise<AgentView | { err
           model: input.model,
           fallback_provider_id: input.fallbackProviderId,
           fallback_model: input.fallbackModel,
-          policy: input.policy,
+          policy: runPolicySchema.parse(input.policy ?? {}),
           updated_at: new Date(),
         })
         .returning();
-      await setMounts(tx, row!.id, input.toolIds, input.skillIds);
+      await setMounts(tx, row!.id, input.toolIds ?? [], input.skillIds ?? [], subagentIds);
       return row!;
     });
     return toView(row);
@@ -112,6 +205,10 @@ export async function createAgent(input: AgentCreate): Promise<AgentView | { err
 
 export async function updateAgent(id: string, input: AgentUpdate): Promise<AgentView | undefined | { error: string }> {
   if (!(await getAgent(id))) return undefined;
+  if (input.subagentIds !== undefined) {
+    const subErr = await validateSubagents(id, input.subagentIds);
+    if (subErr) return { error: subErr };
+  }
   try {
     const row = await db.transaction(async (tx) => {
       const patch: Partial<typeof agents.$inferInsert> = { updated_at: new Date() };
@@ -124,9 +221,15 @@ export async function updateAgent(id: string, input: AgentUpdate): Promise<Agent
       if (input.fallbackModel !== undefined) patch.fallback_model = input.fallbackModel;
       if (input.policy !== undefined) patch.policy = input.policy;
       await tx.update(agents).set(patch).where(eq(agents.id, id));
-      if (input.toolIds !== undefined || input.skillIds !== undefined) {
+      if (input.toolIds !== undefined || input.skillIds !== undefined || input.subagentIds !== undefined) {
         const current = await mountsOf(id);
-        await setMounts(tx, id, input.toolIds ?? current.toolIds, input.skillIds ?? current.skillIds);
+        await setMounts(
+          tx,
+          id,
+          input.toolIds ?? current.toolIds,
+          input.skillIds ?? current.skillIds,
+          input.subagentIds ?? current.subagentIds,
+        );
       }
       const [row] = await tx.select().from(agents).where(eq(agents.id, id));
       return row!;
@@ -152,12 +255,23 @@ export async function copyAgent(id: string): Promise<AgentView | undefined | { e
     fallbackModel: source.fallbackModel,
     toolIds: source.toolIds,
     skillIds: source.skillIds,
+    subagentIds: source.subagentIds,
     policy: source.policy as AgentCreate["policy"],
   });
 }
 
-/** 软删除：保留配置与运行记录，列表不再出现（7.3 会让其 API key 失效）。 */
-export async function deleteAgent(id: string): Promise<boolean> {
+/** 软删除：保留配置与运行记录，列表不再出现（7.3 会让其 API key 失效）；被其他草稿挂为子智能体时拒绝。 */
+export async function deleteAgent(
+  id: string,
+): Promise<boolean | { error: string; referrers: Array<{ id: string; name: string }> }> {
+  const referrers = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agent_subagents)
+    .innerJoin(agents, eq(agents.id, agent_subagents.agent_id))
+    .where(and(eq(agent_subagents.subagent_id, id), isNull(agents.deleted_at), sql`${agents.id} <> ${id}`));
+  if (referrers.length) {
+    return { error: "该智能体被引用为子智能体，不能删除", referrers };
+  }
   const rows = await db
     .update(agents)
     .set({ deleted_at: new Date(), updated_at: new Date() })
@@ -227,12 +341,46 @@ async function skillAttachmentsMeta(
   return map;
 }
 
-/** 草稿当前配置快照：发布与 Playground 草稿运行共用。 */
+/** 草稿当前配置快照：发布与 Playground 草稿运行共用。子智能体只记引用，发布时才钉版本。 */
 export async function buildAgentConfig(agentId: string): Promise<AgentVersionConfig | undefined> {
   const agent = await getAgent(agentId);
   if (!agent) return undefined;
   const [toolRows, skillRows] = await Promise.all([mountedTools(agentId), mountedSkills(agentId)]);
   const attachmentsBySkill = await skillAttachmentsMeta(skillRows.map((s) => s.id));
+  const subagents: SubagentSnapshot[] = [];
+  if (agent.subagentIds.length) {
+    const subs = await db
+      .select({
+        id: agents.id,
+        name: agents.name,
+        description: agents.description,
+        productionVersionId: agents.production_version_id,
+      })
+      .from(agents)
+      .where(and(inArray(agents.id, agent.subagentIds), isNull(agents.deleted_at)));
+    const versionRows = subs.some((s) => s.productionVersionId)
+      ? await db
+          .select({ id: agent_versions.id, version: agent_versions.version })
+          .from(agent_versions)
+          .where(
+            inArray(
+              agent_versions.id,
+              subs.map((s) => s.productionVersionId!).filter(Boolean),
+            ),
+          )
+      : [];
+    const versionOf = new Map(versionRows.map((v) => [v.id, v.version]));
+    for (const s of subs) {
+      if (!s.productionVersionId) continue;
+      subagents.push({
+        agentId: s.id,
+        name: s.name,
+        description: s.description,
+        versionId: s.productionVersionId,
+        version: versionOf.get(s.productionVersionId) ?? 0,
+      });
+    }
+  }
   return {
     systemPrompt: agent.systemPrompt,
     model: { providerId: agent.providerId, model: agent.model },
@@ -249,6 +397,7 @@ export async function buildAgentConfig(agentId: string): Promise<AgentVersionCon
       // 附件只记元数据；正文按引用运行时读库（与凭证同原则，快照体积可控）
       ...((attachmentsBySkill.get(s.id)?.length ?? 0) > 0 ? { attachments: attachmentsBySkill.get(s.id)! } : {}),
     })),
+    subagents,
   };
 }
 
@@ -256,6 +405,40 @@ export async function buildAgentConfig(agentId: string): Promise<AgentVersionCon
 export async function publishAgent(agentId: string, userId?: string): Promise<VersionView | undefined | { error: string }> {
   const agent = await getAgent(agentId);
   if (!agent) return undefined;
+  // 子智能体没有生产版本则拒绝（草稿校验后仍可能被回滚/并发修改）
+  if (agent.subagentIds.length) {
+    const subs = await db
+      .select({ id: agents.id, name: agents.name, productionVersionId: agents.production_version_id })
+      .from(agents)
+      .where(and(inArray(agents.id, agent.subagentIds), isNull(agents.deleted_at)));
+    const unpublished = subs.filter((s) => !s.productionVersionId);
+    if (unpublished.length) return { error: `子智能体「${unpublished.map((s) => s.name).join("、")}」尚未发布` };
+    // 发布时再做一次快照图防环（以各子智能体生产版本里的 subagents 为边）
+    const graph: Record<string, string[]> = { [agentId]: agent.subagentIds };
+    const stack = [...agent.subagentIds];
+    const seen = new Set<string>();
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      const [ver] = await db
+        .select({ config: agent_versions.config })
+        .from(agent_versions)
+        .where(
+          and(
+            eq(agent_versions.agent_id, cur),
+            eq(agent_versions.id, subs.find((s) => s.id === cur)?.productionVersionId ?? ""),
+          ),
+        );
+      const children = ((ver?.config as AgentVersionConfig | undefined)?.subagents ?? []).map((s) => s.agentId);
+      graph[cur] = children;
+      for (const c of children) {
+        if (!seen.has(c)) stack.push(c);
+      }
+    }
+    const cycle = detectSubagentCycle(graph);
+    if (cycle) return { error: `子智能体存在循环引用：${cycle.join(" → ")}` };
+  }
   const config = await buildAgentConfig(agentId);
   if (!config) return undefined;
   try {

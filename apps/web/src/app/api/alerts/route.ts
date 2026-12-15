@@ -1,0 +1,26 @@
+import { AlertThresholdError, alertRuleCreateSchema, createAlertRule, listAlertRules } from "@/lib/server/alerts";
+import { isResponse, requireUser } from "@/lib/server/auth";
+
+export async function GET(req: Request) {
+  const user = await requireUser(req);
+  if (isResponse(user)) return user;
+  return Response.json({ rules: await listAlertRules() });
+}
+
+export async function POST(req: Request) {
+  const user = await requireUser(req);
+  if (isResponse(user)) return user;
+  const parsed = alertRuleCreateSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return Response.json(
+      { error: "参数不合法", fields: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })) },
+      { status: 400 },
+    );
+  }
+  try {
+    return Response.json({ rule: await createAlertRule(parsed.data) }, { status: 201 });
+  } catch (e) {
+    if (e instanceof AlertThresholdError) return Response.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
+}

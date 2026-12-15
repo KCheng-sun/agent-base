@@ -192,9 +192,12 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                   return (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">
-                        <Link href={`/runs/${r.id}`} className="hover:underline">
-                          {r.agentName}
-                        </Link>
+                        <div className="flex items-center gap-2">
+                          <Link href={`/runs/${r.id}`} className="hover:underline">
+                            {r.agentName}
+                          </Link>
+                          {r.parentRunId ? <Badge variant="secondary">子运行</Badge> : null}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant={status.variant}>{status.label}</Badge>

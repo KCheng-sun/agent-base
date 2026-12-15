@@ -83,13 +83,16 @@ export class ModelError extends Error {
   }
 }
 
-export type ToolResult = { ok: true; content: string } | { ok: false; error: string };
+/**
+ * 工具结果。ref：可选的关联引用（如子智能体运行 id），落到 tool_result 步骤供流程图懒加载。
+ */
+export type ToolResult = { ok: true; content: string; ref?: Record<string, unknown> } | { ok: false; error: string; ref?: Record<string, unknown> };
 
 export interface ToolExecutor {
   execute(
     tool: ToolDefinition,
     args: Record<string, unknown>,
-    opts: { timeoutMs: number; signal?: AbortSignal },
+    opts: { timeoutMs: number; signal?: AbortSignal; callId?: string },
   ): Promise<ToolResult>;
 }
 

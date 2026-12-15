@@ -23,6 +23,17 @@ export type AgentVersionConfig = {
     /** 兼容历史快照：旧版本可能不含此字段。 */
     attachments?: AgentSkillAttachmentMeta[];
   }>;
+  /** 发布时钉住的子智能体版本；旧版本缺省视为空。 */
+  subagents?: SubagentSnapshot[];
+};
+
+/** 子智能体快照：发布时解析，运行时按 versionId 取子智能体的版本配置。 */
+export type SubagentSnapshot = {
+  agentId: string;
+  name: string;
+  description: string | null;
+  versionId: string;
+  version: number;
 };
 
 /** 运行时内置只读工具名：当挂载的 Skill 含附件时自动提供给模型按需读取。 */

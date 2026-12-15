@@ -9,8 +9,12 @@ export async function mutate(url: string, init: RequestInit, fallback = "操作�
   try {
     const res = await fetch(url, init);
     if (res.ok) return true;
-    const body = (await res.json().catch(() => null)) as { error?: string; agents?: Array<{ name: string }> } | null;
-    const referrers = body?.agents?.map((a) => a.name).join("、");
+    const body = (await res.json().catch(() => null)) as {
+      error?: string;
+      agents?: Array<{ name: string }>;
+      evaluations?: Array<{ name: string }>;
+    } | null;
+    const referrers = (body?.agents ?? body?.evaluations)?.map((a) => a.name).join("、");
     toast.error(referrers ? `${body?.error ?? fallback}：${referrers}` : (body?.error ?? fallback));
   } catch {
     toast.error(fallback);

@@ -1,8 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChatMessageView } from "@/components/chat/chat-message";
 import { newAssistant, type AssistantState } from "@/lib/chat-model";
+
+// 过程面板的「从此处重跑」用 useRouter 跳转；静态渲染没有应用路由上下文
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
 
 const render = (state: AssistantState) => renderToStaticMarkup(createElement(ChatMessageView, { message: { role: "assistant", ...state }, onDecide: () => undefined }));
 
