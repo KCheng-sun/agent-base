@@ -29,6 +29,7 @@ import {
 } from "@agent-base/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ViewSwitch } from "@/components/view-switch";
 import {
   Sheet,
   SheetContent,
@@ -55,6 +56,8 @@ export interface ProcessGraphProps {
   defaultView?: "graph" | "list";
   /** 可用视图；只有一项时不渲染切换栏（对话过程面板只给列表）。 */
   views?: Array<"graph" | "list">;
+  /** 列表行内是否提供「从此处重跑」；对话过程面板只展示，重跑统一在运行记录的详情页。 */
+  forkable?: boolean;
 }
 
 type NodeStatus = "running" | "waiting" | "failed" | "done";
@@ -904,6 +907,7 @@ export function ProcessGraph({
   failureReason = null,
   defaultView = "graph",
   views = ["graph", "list"],
+  forkable = true,
 }: ProcessGraphProps) {
   const [view, setView] = useState(views.includes(defaultView) ? defaultView : views[0]!);
   const [selected, setSelected] = useState<NodeSelection | null>(null);
@@ -919,35 +923,19 @@ export function ProcessGraph({
   return (
     <div className="grid gap-3" data-process-view={view}>
       {views.length > 1 ? (
-      <div
-        role="group"
-        aria-label="视图"
-        className="flex w-fit gap-1 rounded-md bg-muted p-1"
-      >
-        <Button
-          type="button"
-          size="sm"
-          variant={view === "graph" ? "secondary" : "ghost"}
-          aria-pressed={view === "graph"}
-          onClick={() => setView("graph")}
-        >
-          流程图
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={view === "list" ? "secondary" : "ghost"}
-          aria-pressed={view === "list"}
-          onClick={() => setView("list")}
-        >
-          列表
-        </Button>
-      </div>
+        <ViewSwitch
+          label="视图"
+          items={views.map((v) => ({
+            label: v === "graph" ? "流程图" : "列表",
+            active: view === v,
+            onClick: () => setView(v),
+          }))}
+        />
       ) : null}
       {current.nodes.length === 0 ? (
         <p className="text-sm text-muted-foreground">尚无步骤</p>
       ) : view === "list" ? (
-        <ProcessTree nodes={current.nodes} runId={runId} />
+        <ProcessTree nodes={current.nodes} runId={forkable ? runId : undefined} />
       ) : (
         <ZoomViewport>
           <Diagram

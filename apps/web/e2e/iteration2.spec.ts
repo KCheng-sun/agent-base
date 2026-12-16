@@ -281,7 +281,7 @@ test("④ 带摘要的会话：记录页回放区与对话弹窗都显示默认�
   void runId;
 });
 
-test("⑤ 对话页的过程面板：节点可展开，且每个模型 / 工具节点都有「从此处重跑」并跳到派生运行", async ({
+test("⑤ 对话页的过程面板：节点可展开查看输入输出；不提供「从此处重跑」（重跑在运行记录的详情页）", async ({
   page,
   request,
 }) => {
@@ -297,19 +297,14 @@ test("⑤ 对话页的过程面板：节点可展开，且每个模型 / 工具�
   await input.fill("现在几点？");
   await input.press("Enter");
   await openProcessPanel(page, 4);
-  // 列表视图里 4 行（思考 → 工具 → 思考 → 最终回答），每个模型 / 工具行都有「从此处重跑」
+  // 列表视图里 4 行（思考 → 工具 → 思考 → 最终回答），展开能看到工具参数
   const panel = page.getByText(/过程 · 4 步/).locator("xpath=ancestor::details[1]");
   await expect(panel.locator("summary").filter({ hasNotText: "过程 ·" })).toHaveCount(4);
-  // 展开第 2 步（工具）那一行，行内有「从此处重跑」
   const row = panel.locator("details[data-seq='2']");
   await row.locator(":scope > summary").click();
-  const forkRes = page.waitForResponse(
-    (r) => r.url().includes("/fork") && r.request().method() === "POST",
-  );
-  await row.getByRole("button", { name: "从此处重跑 第 2 步" }).click();
-  expect((await forkRes).status()).toBe(201);
-  await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/, { timeout: 30_000 });
-  await expect(page.getByText(/派生自/)).toBeVisible({ timeout: 30_000 });
+  await expect(row).toHaveAttribute("open", "");
+  // 过程面板只展示，不提供「从此处重跑」：重跑统一在运行记录的运行详情页
+  await expect(panel.getByRole("button", { name: /从此处重跑/ })).toHaveCount(0);
 });
 
 test("子智能体防环：A 挂 B 后，B 再挂 A 返回 409 并在编辑页就地提示", async ({

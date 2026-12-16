@@ -4,8 +4,8 @@ import { Hand } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { TruncatedText } from "@/components/truncated-text";
+import { ViewSwitch } from "@/components/view-switch";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -38,14 +38,13 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   return (
     <div className="grid gap-6">
       <PageHeader title="审批" description="敏感工具调用前的批准；超过策略设定的时限会自动拒绝" />
-      <div role="group" aria-label="审批视图" className="flex w-fit gap-1 rounded-md bg-muted p-1">
-        <Button asChild size="sm" variant={view === "pending" ? "secondary" : "ghost"} aria-current={view === "pending" ? "page" : undefined}>
-          <Link href="/approvals">待审批</Link>
-        </Button>
-        <Button asChild size="sm" variant={view === "done" ? "secondary" : "ghost"} aria-current={view === "done" ? "page" : undefined}>
-          <Link href="/approvals?view=done">已处理</Link>
-        </Button>
-      </div>
+      <ViewSwitch
+        label="审批视图"
+        items={[
+          { label: "待审批", href: "/approvals", active: view === "pending" },
+          { label: "已处理", href: "/approvals?view=done", active: view === "done" },
+        ]}
+      />
 
       {view === "pending" ? <PendingList sp={sp} now={now} /> : <DecidedList sp={sp} />}
     </div>

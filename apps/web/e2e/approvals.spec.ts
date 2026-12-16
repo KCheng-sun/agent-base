@@ -90,6 +90,12 @@ test("已处理页签：按时间倒序列出批准 / 拒绝 / 超时记录并�
   await page.goto("/approvals");
   await page.getByRole("link", { name: "已处理" }).click();
   await expect(page).toHaveURL(/view=done/);
+  // 选中态要看得出来：当前页签白底浮起，另一个透明
+  const doneTab = page.getByRole("link", { name: "已处理" });
+  await expect(doneTab).toHaveAttribute("aria-current", "page");
+  await expect(doneTab).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(doneTab).not.toHaveCSS("box-shadow", "none");
+  await expect(page.getByRole("link", { name: "待审批" })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.getByText("暂无审批记录")).toBeVisible({ timeout: 60_000 });
 
   const approved = await seedWaitingRun("退款客服", "send_notification");

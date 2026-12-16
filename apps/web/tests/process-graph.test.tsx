@@ -99,6 +99,10 @@ describe("ProcessGraph", () => {
       <ProcessGraph nodes={nodes("running")} runId="r1" runStatus="running" />,
     );
     expect(html).toContain('aria-pressed="true"');
+    // 视图切换的选中项要看得出来：白底浮起（同 shadcn Tabs），未选项透明
+    const switchBtn = (label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+    expect(switchBtn("流程图")).toContain('data-state="active"');
+    expect(switchBtn("列表")).toContain('data-state="inactive"');
     expect(html).toContain("data-edge-layer");
     // 独立渲染区：自带缩放工具栏，初始 100%
     expect(html).toContain('role="toolbar"');
@@ -289,4 +293,15 @@ describe("ProcessGraph", () => {
     const pendingHtml = renderToStaticMarkup(<NodeSheetBody node={pending} />);
     expect(pendingHtml).toContain("尚无结果");
   });
+});
+
+it("对话过程面板：只给列表视图，且不提供「从此处重跑」（重跑统一在运行记录的详情页）", () => {
+  const html = renderToStaticMarkup(
+    <ProcessGraph nodes={nodes("succeeded")} runId="r1" runStatus="succeeded" views={["list"]} forkable={false} />,
+  );
+  expect(html).toContain('data-process-view="list"');
+  expect(html).not.toContain('aria-label="视图"');
+  expect(html).not.toContain("从此处重跑");
+  // 运行详情页的列表视图照旧可以重跑
+  expect(renderToStaticMarkup(<ProcessGraph nodes={nodes("succeeded")} runId="r1" views={["list"]} />)).toContain("从此处重跑");
 });
