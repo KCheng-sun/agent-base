@@ -44,6 +44,15 @@ export type ProcessItem =
       approval: "none" | "approved" | "waiting" | "rejected";
       note: string | null;
       error: string | null;
+    }
+  | {
+      /** 回答本身：与最后一轮思考分开（core 的 buildProcessTree 同口径） */
+      kind: "final";
+      seq: number;
+      title: "最终回答";
+      content: string;
+      note: null;
+      error: string | null;
     };
 
 const toolInput = (s: ChatStep) => (s.input ?? {}) as { name?: string; args?: unknown };
@@ -66,6 +75,7 @@ export function processItems(steps: ChatStep[], run: RunStatus): ProcessItem[] {
         note: null,
       };
     }
+    if (n.kind === "final") return { kind: "final", seq: n.seq, title: "最终回答", content: n.content, note: null, error: n.error };
     const note = n.approval === "approved" ? "敏感 · 已批准" : n.approval === "waiting" ? "等待批准" : n.approval === "rejected" ? "已拒绝" : null;
     return {
       kind: "tool",
@@ -84,7 +94,7 @@ export function processItems(steps: ChatStep[], run: RunStatus): ProcessItem[] {
 
 /** 面板标题用的合计：归并后的步数与耗时之和。 */
 export function processSummary(items: ProcessItem[]): { count: number; totalMs: number } {
-  return { count: items.length, totalMs: items.reduce((sum, it) => sum + (it.durationMs ?? 0), 0) };
+  return { count: items.length, totalMs: items.reduce((sum, it) => sum + (it.kind === "final" ? 0 : (it.durationMs ?? 0)), 0) };
 }
 
 /**

@@ -1,6 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { closeStub, loginAs, resetChatBackend, seedAgent, startStub, sayAndWait } from "./chat-harness";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
+import {
+  closeStub,
+  loginAs,
+  openProcessPanel,
+  resetChatBackend,
+  seedAgent,
+  startStub,
+  sayAndWait,
+} from "./chat-harness";
 import { stopWorker } from "./worker-process";
 
 /**
@@ -14,27 +27,58 @@ test.afterAll(closeStub);
 test.beforeEach(resetChatBackend);
 test.afterEach(stopWorker);
 
-async function createDataset(request: APIRequestContext, name: string, cases: Array<{ input: string; expected?: string }>) {
-  const res = await request.post("/api/datasets", { data: { name, description: "" } });
+async function createDataset(
+  request: APIRequestContext,
+  name: string,
+  cases: Array<{ input: string; expected?: string }>,
+) {
+  const res = await request.post("/api/datasets", {
+    data: { name, description: "" },
+  });
   expect(res.status()).toBe(201);
   const { dataset } = (await res.json()) as { dataset: { id: string } };
   for (const c of cases) {
-    expect((await request.post(`/api/datasets/${dataset.id}/cases`, { data: c })).status()).toBe(201);
+    expect(
+      (
+        await request.post(`/api/datasets/${dataset.id}/cases`, { data: c })
+      ).status(),
+    ).toBe(201);
   }
   return dataset.id;
 }
 
-test("① 用例集 → 离线评测 → 报告含分数对比；运行详情可转为用例", async ({ page, request }) => {
+test("① 用例集 → 离线评测 → 报告含分数对比；运行详情可转为用例", async ({
+  page,
+  request,
+}) => {
   const agentId = await seedAgent("评测助手", false);
-  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(200);
-  const datasetId = await createDataset(request, "问候集", [{ input: "你好", expected: "你好！" }, { input: "在吗" }]);
-  const versions = (await (await request.get(`/api/agents/${agentId}/versions`)).json()) as { versions: Array<{ id: string }> };
-  const providers = (await (await request.get("/api/model-providers")).json()) as { providers: Array<{ id: string }> };
+  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(
+    200,
+  );
+  const datasetId = await createDataset(request, "问候集", [
+    { input: "你好", expected: "你好！" },
+    { input: "在吗" },
+  ]);
+  const versions = (await (
+    await request.get(`/api/agents/${agentId}/versions`)
+  ).json()) as { versions: Array<{ id: string }> };
+  const providers = (await (
+    await request.get("/api/model-providers")
+  ).json()) as { providers: Array<{ id: string }> };
   const create = await request.post("/api/evaluations", {
-    data: { name: "问候评测", kind: "offline", agentId, versionId: versions.versions[0]!.id, datasetId, judge: { providerId: providers.providers[0]!.id, model: "chat" } },
+    data: {
+      name: "问候评测",
+      kind: "offline",
+      agentId,
+      versionId: versions.versions[0]!.id,
+      datasetId,
+      judge: { providerId: providers.providers[0]!.id, model: "chat" },
+    },
   });
   expect(create.status()).toBe(201);
-  const { evaluation } = (await create.json()) as { evaluation: { id: string } };
+  const { evaluation } = (await create.json()) as {
+    evaluation: { id: string };
+  };
 
   await loginAs(page);
   await page.goto("/evaluations");
@@ -45,28 +89,51 @@ test("① 用例集 → 离线评测 → 报告含分数对比；运行详情可
   await expect
     .poll(
       async () =>
-        ((await (await request.get(`/api/evaluations/${evaluation.id}`)).json()) as { report: { cases: Array<{ score: number | null }> } }).report.cases.filter((c) => c.score !== null).length,
+        (
+          (await (
+            await request.get(`/api/evaluations/${evaluation.id}`)
+          ).json()) as {
+            report: { cases: { items: Array<{ score: number | null }> } };
+          }
+        ).report.cases.items.filter((c) => c.score !== null).length,
       { timeout: 90_000 },
     )
     .toBe(2);
   await page.goto(`/evaluations/${evaluation.id}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("问候评测");
   // 桩评审固定 4 分：表格里分数列出现 4
-  await expect(page.getByRole("table").getByText("4", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("table").getByText("4", { exact: true }).first(),
+  ).toBeVisible();
 
   // 运行详情页「转为用例」
-  const report = (await (await request.get(`/api/evaluations/${evaluation.id}`)).json()) as { report: { cases: Array<{ runId: string }> } };
-  await page.goto(`/runs/${report.report.cases[0]!.runId}`);
+  const report = (await (
+    await request.get(`/api/evaluations/${evaluation.id}`)
+  ).json()) as { report: { cases: { items: Array<{ runId: string }> } } };
+  await page.goto(`/runs/${report.report.cases.items[0]!.runId}`);
   const toCase = page.getByRole("button", { name: "转为用例" });
   await expect(toCase).toBeVisible({ timeout: 60_000 });
   await toCase.click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "转为用例" })).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: "转为用例" }),
+  ).toBeVisible();
 });
 
-test("② 告警规则：列表 → 新建弹窗 → 测试通知结果可见", async ({ page, request }) => {
+test("② 告警规则：列表 → 新建弹窗 → 测试通知结果可见", async ({
+  page,
+  request,
+}) => {
   const created = await request.post("/api/alerts", {
-    data: { name: "错误率", agentId: null, metric: "error_rate", threshold: 0.5, windowMinutes: 60, webhookKind: "slack", webhookUrl: "http://127.0.0.1:1/hook" },
+    data: {
+      name: "错误率",
+      agentId: null,
+      metric: "error_rate",
+      threshold: 0.5,
+      windowMinutes: 60,
+      webhookKind: "slack",
+      webhookUrl: "http://127.0.0.1:1/hook",
+    },
   });
   expect(created.status()).toBe(201);
   const { rule } = (await created.json()) as { rule: { id: string } };
@@ -75,24 +142,39 @@ test("② 告警规则：列表 → 新建弹窗 → 测试通知结果可见", 
   await page.goto("/alerts");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("告警");
   await expect(page.getByText("错误率", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "新建告警规则" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "新建告警规则" }),
+  ).toBeVisible();
 
   // 测试通知：桩 webhook 不可达 → 接口 502，页面上点按钮也显示失败 toast（不写触发记录）
-  expect((await request.post(`/api/alerts/${rule.id}/test`)).status()).toBe(502);
+  expect((await request.post(`/api/alerts/${rule.id}/test`)).status()).toBe(
+    502,
+  );
   const testBtn = page.getByRole("button", { name: "发送测试通知" });
   await expect(testBtn).toBeVisible();
   await testBtn.click();
-  await expect(page.locator("[data-sonner-toast][data-type=error]")).toContainText(/失败|无法|fetch/i);
+  await expect(
+    page.locator("[data-sonner-toast][data-type=error]"),
+  ).toContainText(/失败|无法|fetch/i);
 });
 
-test("③ 挂子智能体 → 运行 → 运行详情子树可展开 → 从节点重跑得到派生运行", async ({ page, request }) => {
+test("③ 挂子智能体 → 运行 → 运行详情子树可展开 → 从节点重跑得到派生运行", async ({
+  page,
+  request,
+}) => {
   // 子智能体：先建并发布；父智能体挂上它
   const childId = await seedAgent("研究助手", false);
-  expect((await request.post(`/api/agents/${childId}/publish`)).status()).toBe(200);
+  expect((await request.post(`/api/agents/${childId}/publish`)).status()).toBe(
+    200,
+  );
   const parentId = await seedAgent("主助手", false);
-  const patch = await request.patch(`/api/agents/${parentId}`, { data: { subagentIds: [childId] } });
+  const patch = await request.patch(`/api/agents/${parentId}`, {
+    data: { subagentIds: [childId] },
+  });
   expect(patch.status()).toBe(200);
-  expect((await request.post(`/api/agents/${parentId}/publish`)).status()).toBe(200);
+  expect((await request.post(`/api/agents/${parentId}/publish`)).status()).toBe(
+    200,
+  );
 
   await loginAs(page);
   // 编辑页：子智能体复选框已勾选；详情页列出钉住的快照
@@ -103,31 +185,68 @@ test("③ 挂子智能体 → 运行 → 运行详情子树可展开 → 从节�
   // 运行：桩对 run_subagent_* 工具发起一次调用，子运行在进程内完成
   const { runId } = await sayAndWait(request, parentId, "帮我调研一下");
   await page.goto(`/runs/${runId}`);
-  await expect(page.getByRole("button", { name: /从此处重跑 第 1 步/ })).toBeVisible();
-  await expect(page.getByText("子智能体", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /研究助手（成功）/ })).toBeVisible();
+  const graph = page.getByRole("region", { name: "运行流程图" });
+  await expect(graph.locator("[data-node-kind]").first()).toBeVisible();
+  await expect(graph.getByText(/^子智能体 · /)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /研究助手（成功）/ }),
+  ).toBeVisible();
 
-  // 从第 1 步（model_call）重跑 → 跳转到新运行，派生自原运行
-  const forkRes = page.waitForResponse((r) => r.url().includes("/fork") && r.request().method() === "POST");
-  await page.getByRole("button", { name: /从此处重跑 第 1 步/ }).click();
+  // 子智能体容器框默认展开：带标题的框里直接画出子运行流程，框内有「打开子运行」；可收起再展开
+  const frame = graph.locator("[data-subagent-frame]");
+  await expect(frame).toContainText("子智能体 · ");
+  await expect(frame.locator("[data-node-kind]").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(frame.getByRole("link", { name: "打开子运行" })).toBeVisible();
+  await frame.getByRole("button", { name: "收起子流程" }).click();
+  await expect(frame).toContainText("展开后在这里画出子运行的流程");
+  await frame.getByRole("button", { name: "展开子流程" }).click();
+  await expect(frame.locator("[data-node-kind]").first()).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // 点第 1 步（model_call）节点开抽屉，抽屉里「从此处重跑」→ 跳转到新运行，派生自原运行
+  await graph
+    .getByRole("list", { name: "运行流程", exact: true })
+    .locator('[data-node-kind="model"][data-seq="1"] button[data-node-button]')
+    .first()
+    .click();
+  const drawer = page.getByRole("dialog");
+  await expect(
+    drawer.getByRole("button", { name: /从此处重跑 第 1 步/ }),
+  ).toBeVisible();
+  const forkRes = page.waitForResponse(
+    (r) => r.url().includes("/fork") && r.request().method() === "POST",
+  );
+  await drawer.getByRole("button", { name: /从此处重跑 第 1 步/ }).click();
   const fork = await forkRes;
   expect(fork.status(), await fork.text()).toBe(201);
-  await expect(page).not.toHaveURL(new RegExp(`/runs/${runId}$`), { timeout: 30_000 });
+  await expect(page).not.toHaveURL(new RegExp(`/runs/${runId}$`), {
+    timeout: 30_000,
+  });
   await expect(page.getByText(/派生自/)).toBeVisible({ timeout: 30_000 });
   // 原运行详情显示「由此派生的重跑」
   await page.goto(`/runs/${runId}`);
   await expect(page.getByText("由此派生的重跑")).toBeVisible();
 });
 
-test("④ 带摘要的会话：记录页回放区与对话弹窗都显示默认折叠的摘要块，展开可读", async ({ page, request }) => {
+test("④ 带摘要的会话：记录页回放区与对话弹窗都显示默认折叠的摘要块，展开可读", async ({
+  page,
+  request,
+}) => {
   const agentId = await seedAgent("摘要助手", false);
-  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(200);
+  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(
+    200,
+  );
   const { runId, sessionId } = await sayAndWait(request, agentId, "第一问");
   // 模拟 worker 写回的摘要（窗口 64000 下不会自然触发；摘要生成本身由 worker 单测覆盖）
   const { sql } = await import("drizzle-orm");
   const { createDb } = await import("@agent-base/db");
   const db = createDb(process.env.TEST_DATABASE_URL!);
-  await db.execute(sql`update conversations set summary = 'stub 摘要：用户叫小明。', summarized_rounds = 1 where id = ${sessionId}`);
+  await db.execute(
+    sql`update conversations set summary = 'stub 摘要：用户叫小明。', summarized_rounds = 1 where id = ${sessionId}`,
+  );
 
   await loginAs(page);
   await page.goto(`/sessions?session=${sessionId}`);
@@ -146,35 +265,134 @@ test("④ 带摘要的会话：记录页回放区与对话弹窗都显示默认�
   void runId;
 });
 
-test("⑤ 对话页的过程面板：节点可展开，且每个模型 / 工具节点都有「从此处重跑」并跳到派生运行", async ({ page, request }) => {
+test("⑤ 对话页的过程面板：节点可展开，且每个模型 / 工具节点都有「从此处重跑」并跳到派生运行", async ({
+  page,
+  request,
+}) => {
   const agentId = await seedAgent("对话重跑助手", false);
   await loginAs(page);
-  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(200);
+  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(
+    200,
+  );
   await page.goto(`/agents/${agentId}/chat`);
   const input = page.getByLabel("输入消息");
   await expect(input).toBeVisible();
   // 不带「直接」→ 桩先调 get_time 再回答：思考 → 工具 → 思考，共 3 步
   await input.fill("现在几点？");
   await input.press("Enter");
-  const panel = page.getByText(/过程 · 3 步/);
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await panel.click();
-  await expect(page.getByRole("button", { name: /从此处重跑 第 \d+ 步/ })).toHaveCount(3);
-  const forkRes = page.waitForResponse((r) => r.url().includes("/fork") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "从此处重跑 第 2 步" }).click();
+  await openProcessPanel(page, 4);
+  // 图形视图里 4 个节点（思考 → 工具 → 思考 → 最终回答），点开第 2 步的抽屉里有「从此处重跑」
+  await expect(page.getByRole("button", { name: /^第 \d+ 步/ })).toHaveCount(4);
+  await page.getByRole("button", { name: /^第 2 步/ }).click();
+  const forkRes = page.waitForResponse(
+    (r) => r.url().includes("/fork") && r.request().method() === "POST",
+  );
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "从此处重跑 第 2 步" })
+    .click();
   expect((await forkRes).status()).toBe(201);
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/, { timeout: 30_000 });
   await expect(page.getByText(/派生自/)).toBeVisible({ timeout: 30_000 });
 });
 
-test("子智能体防环：A 挂 B 后，B 再挂 A 返回 409 并在编辑页就地提示", async ({ page, request }) => {
+test("子智能体防环：A 挂 B 后，B 再挂 A 返回 409 并在编辑页就地提示", async ({
+  page,
+  request,
+}) => {
   const aId = await seedAgent("环 A", false);
   const bId = await seedAgent("环 B", false);
   expect((await request.post(`/api/agents/${bId}/publish`)).status()).toBe(200);
-  expect((await request.patch(`/api/agents/${aId}`, { data: { subagentIds: [bId] } })).status()).toBe(200);
+  expect(
+    (
+      await request.patch(`/api/agents/${aId}`, {
+        data: { subagentIds: [bId] },
+      })
+    ).status(),
+  ).toBe(200);
   expect((await request.post(`/api/agents/${aId}/publish`)).status()).toBe(200);
-  const res = await request.patch(`/api/agents/${bId}`, { data: { subagentIds: [aId] } });
+  const res = await request.patch(`/api/agents/${bId}`, {
+    data: { subagentIds: [aId] },
+  });
   expect(res.status()).toBe(409);
   expect(((await res.json()) as { error: string }).error).toMatch(/循环/);
   void page;
+});
+
+test("⑥ 编辑评测：在线评测改名称 / 评分标准后列表回读新值；离线评测只能改名（接口 409、弹窗只有名称）", async ({
+  page,
+  request,
+}) => {
+  const agentId = await seedAgent("编辑评测助手", false);
+  expect((await request.post(`/api/agents/${agentId}/publish`)).status()).toBe(
+    200,
+  );
+  const datasetId = await createDataset(request, "编辑集", [{ input: "你好" }]);
+  const versions = (await (
+    await request.get(`/api/agents/${agentId}/versions`)
+  ).json()) as { versions: Array<{ id: string }> };
+  const providers = (await (
+    await request.get("/api/model-providers")
+  ).json()) as { providers: Array<{ id: string }> };
+  const judge = { providerId: providers.providers[0]!.id, model: "chat" };
+  const online = await request.post("/api/evaluations", {
+    data: {
+      name: "在线抽样",
+      kind: "online",
+      agentId,
+      sampleRate: 0.2,
+      judge,
+      rubric: "旧标准",
+    },
+  });
+  expect(online.status()).toBe(201);
+  const offline = await request.post("/api/evaluations", {
+    data: {
+      name: "离线评测",
+      kind: "offline",
+      agentId,
+      versionId: versions.versions[0]!.id,
+      datasetId,
+      judge,
+    },
+  });
+  const offlineId = ((await offline.json()) as { evaluation: { id: string } })
+    .evaluation.id;
+
+  // 离线：接口改 judge → 409，配置不变
+  const conflict = await request.patch(`/api/evaluations/${offlineId}`, {
+    data: {
+      name: "离线评测",
+      judge: { providerId: judge.providerId, model: "judge-2" },
+    },
+  });
+  expect(conflict.status()).toBe(409);
+  expect(((await conflict.json()) as { error: string }).error).toBe(
+    "离线评测已结束，只能改名",
+  );
+
+  await loginAs(page);
+  await page.goto("/evaluations");
+  await expect(page.getByRole("link", { name: "在线抽样" })).toBeVisible();
+  // 在线：编辑弹窗改名称与评分标准 → 列表显示新名称，接口回读到新评分标准
+  await page.getByRole("button", { name: "编辑评测 在线抽样" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "编辑评测" })).toBeVisible();
+  await dialog.getByLabel("评测名称").fill("在线抽样-改");
+  await dialog.getByLabel("评分标准").fill("回答必须引用条款");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("link", { name: "在线抽样-改" })).toBeVisible({
+    timeout: 60_000,
+  });
+  const list = (await (await request.get("/api/evaluations")).json()) as {
+    evaluations: Array<{ name: string; rubric: string }>;
+  };
+  expect(list.evaluations.find((e) => e.name === "在线抽样-改")?.rubric).toBe(
+    "回答必须引用条款",
+  );
+
+  // 离线：弹窗只有名称字段，并说明只能改名
+  await page.getByRole("button", { name: "编辑评测 离线评测" }).click();
+  await expect(dialog.getByText("离线评测已结束，只能改名")).toBeVisible();
+  await expect(dialog.getByLabel("评分标准")).toHaveCount(0);
 });

@@ -15,6 +15,8 @@ import { runModeLabel } from "@/lib/ui/labels";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listAgents } from "@/lib/server/agents";
 import { getSession, listSessions } from "@/lib/server/sessions";
+import { ALL as ALL_ROWS, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { SessionReplay } from "./session-replay";
 
 export const metadata: Metadata = { title: "会话记录 · Agent Base" };
@@ -49,14 +51,15 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
     return typeof v === "string" && v !== "" && v !== ALL ? v : undefined;
   };
   const filter = { agentId: one("agentId"), q: one("q") };
-  const sessions = await listSessions(filter);
-  const agents = await listAgents();
-  // 选中：地址栏指定且仍在列表里的会话；否则第一条（最近活跃）
-  const selected = sessions.find((s) => s.id === one("session")) ?? sessions[0];
-  const detail = selected ? await getSession(selected.id) : null;
+  // 会话列表走 ?page=，右侧回放的运行走 ?runPage=
+  const [sessions, agents] = await Promise.all([listSessions(filter, pagePaging(sp)), listAgents(ALL_ROWS)]);
+  // 选中：地址栏指定的会话（不一定在当前页）；否则第一条（最近活跃）
+  const selected = one("session") ? { id: one("session")! } : sessions.items[0];
+  const detail = selected ? await getSession(selected.id, pagePaging({ page: sp.runPage })) : null;
   // 列表链接带上筛选条件，点哪条地址栏就指向哪条（可分享、可后退）
   const listHref = (sessionId: string) => {
     const p = new URLSearchParams();
+    if (sp.page && typeof sp.page === "string") p.set("page", sp.page);
     if (filter.agentId) p.set("agentId", filter.agentId);
     if (filter.q) p.set("q", filter.q);
     p.set("session", sessionId);
@@ -77,7 +80,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALL}>全部</SelectItem>
-                    {agents.map((a) => (
+                    {agents.items.map((a) => (
                       <SelectItem key={a.id} value={a.id}>
                         {a.name}
                       </SelectItem>
@@ -92,9 +95,9 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
                 筛选
               </Button>
             </form>
-            {sessions.length ? (
+            {sessions.items.length ? (
               <ul aria-label="会话列表" className="max-h-[32rem] overflow-y-auto md:max-h-none md:overflow-visible">
-                {sessions.map((s) => {
+                {sessions.items.map((s) => {
                   const active = s.id === selected?.id;
                   return (
                     <li key={s.id} className="border-b last:border-b-0">
@@ -116,10 +119,14 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
             ) : (
               <p className="p-6 text-sm text-muted-foreground">没有匹配的会话</p>
             )}
+            <Pager of={sessions} href="/sessions" query={sp} />
           </aside>
           <section aria-label="会话回放" className="min-w-0 md:overflow-y-auto">
             {detail ? (
-              <SessionReplay key={detail.session.id} detail={detail} updatedAtText={new Date(detail.session.updatedAt).toLocaleString("zh-CN")} />
+              <>
+              <SessionReplay key={`${detail.session.id}:${detail.runs.page}`} detail={detail} updatedAtText={new Date(detail.session.updatedAt).toLocaleString("zh-CN")} />
+              <Pager of={detail.runs} href="/sessions" query={{ ...sp, session: detail.session.id }} param="runPage" className="border-t" />
+              </>
             ) : (
               <Empty className="p-10">
                 <EmptyHeader>

@@ -7,6 +7,8 @@ import { listAgents, listVersions } from "@/lib/server/agents";
 import { listDatasets } from "@/lib/server/datasets";
 import { listEvaluations } from "@/lib/server/evaluations";
 import { listProviders } from "@/lib/server/model-providers";
+import { ALL, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
@@ -19,12 +21,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { evaluationKindLabel, evaluationStatus } from "@/lib/ui/labels";
 import { DatasetCreateDialog } from "./dataset-create-dialog";
 import { EvaluationCreateDialog } from "./evaluation-create-dialog";
+import { EvaluationEditDialog } from "./evaluation-edit-dialog";
 import { EvaluationOnlineToggle } from "./evaluation-online-toggle";
 
 export const metadata: Metadata = { title: "评测 · Agent Base" };
 export const dynamic = "force-dynamic";
 
-export default async function EvaluationsPage() {
+export default async function EvaluationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -35,28 +38,30 @@ export default async function EvaluationsPage() {
     );
   }
 
+  const query = await searchParams;
+  // 评测走 ?page=，用例集走 ?datasets=
   const [evaluations, datasets, agents, providers] = await Promise.all([
-    listEvaluations(),
-    listDatasets(),
-    listAgents(),
-    listProviders(),
+    listEvaluations(pagePaging(query)),
+    listDatasets(pagePaging({ page: query.datasets })),
+    listAgents(ALL),
+    listProviders(ALL),
   ]);
 
   const agentOptions = await Promise.all(
-    agents.map(async (a) => ({
+    agents.items.map(async (a) => ({
       id: a.id,
       name: a.name,
       providerId: a.providerId,
       model: a.model,
-      versions: (await listVersions(a.id)).map((v) => ({
+      versions: (await listVersions(a.id, ALL)).items.map((v) => ({
         id: v.id,
         version: v.version,
         isProduction: v.isProduction,
       })),
     })),
   );
-  const datasetOptions = datasets.map((d) => ({ id: d.id, name: d.name, caseCount: d.caseCount }));
-  const providerOptions = providers.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }));
+  const datasetOptions = datasets.items.map((d) => ({ id: d.id, name: d.name, caseCount: d.caseCount }));
+  const providerOptions = providers.items.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }));
 
   const createEvalTrigger = (
     <EvaluationCreateDialog agents={agentOptions} datasets={datasetOptions} providers={providerOptions} />
@@ -70,9 +75,9 @@ export default async function EvaluationsPage() {
       <section className="grid min-w-0 gap-4">
         <div className="flex items-center justify-between gap-4">
           <SectionTitle>评测记录</SectionTitle>
-          {evaluations.length > 0 ? createEvalTrigger : null}
+          {evaluations.items.length > 0 ? createEvalTrigger : null}
         </div>
-        {evaluations.length === 0 ? (
+        {evaluations.items.length === 0 ? (
           <Empty className="min-h-52">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -98,7 +103,7 @@ export default async function EvaluationsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {evaluations.map((ev) => {
+                {evaluations.items.map((ev) => {
                   const st = evaluationStatus(ev.status);
                   return (
                     <TableRow key={ev.id}>
@@ -123,6 +128,7 @@ export default async function EvaluationsPage() {
                       <TableCell>{ev.scoreMean != null ? ev.scoreMean.toFixed(2) : "—"}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
+                          <EvaluationEditDialog evaluation={ev} providers={providerOptions} />
                           {ev.kind === "online" ? (
                             <EvaluationOnlineToggle id={ev.id} name={ev.name} active={ev.status === "active"} />
                           ) : null}
@@ -136,6 +142,7 @@ export default async function EvaluationsPage() {
                 })}
               </TableBody>
             </Table>
+            <Pager of={evaluations} href="/evaluations" query={query} className="border-t" />
           </Card>
         )}
       </section>
@@ -143,9 +150,9 @@ export default async function EvaluationsPage() {
       <section className="grid min-w-0 gap-4">
         <div className="flex items-center justify-between gap-4">
           <SectionTitle>用例集</SectionTitle>
-          {datasets.length > 0 ? createDatasetTrigger : null}
+          {datasets.items.length > 0 ? createDatasetTrigger : null}
         </div>
-        {datasets.length === 0 ? (
+        {datasets.items.length === 0 ? (
           <Empty className="min-h-52">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -168,7 +175,7 @@ export default async function EvaluationsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {datasets.map((d) => (
+                {datasets.items.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="font-medium">
                       <Link href={`/datasets/${d.id}`} className="hover:underline">
@@ -196,6 +203,7 @@ export default async function EvaluationsPage() {
                 ))}
               </TableBody>
             </Table>
+            <Pager of={datasets} href="/evaluations" query={query} param="datasets" className="border-t" />
           </Card>
         )}
       </section>

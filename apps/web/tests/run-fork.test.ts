@@ -123,8 +123,8 @@ describe("POST /api/runs/[id]/fork（run-fork spec）", () => {
     const before = await listRuns({});
     const { body } = await fork(runId, { seq: 2 }, cookie);
     const after = await listRuns({});
-    expect(after.runs.length).toBe(before.runs.length + 1);
-    expect(after.runs.find((r) => r.id === (body.run as { id: string }).id)).toMatchObject({ mode: "playground", forkedFromRunId: runId });
+    expect(after.items.length).toBe(before.items.length + 1);
+    expect(after.items.find((r) => r.id === (body.run as { id: string }).id)).toMatchObject({ mode: "playground", forkedFromRunId: runId });
     // 指标只算顶层 api/chat 运行：派生运行前后不变
     expect(after.metrics).toEqual(before.metrics);
   });

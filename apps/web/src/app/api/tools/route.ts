@@ -1,11 +1,12 @@
 import { httpToolCreateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
 import { createHttpTool, listTools } from "@/lib/server/tools";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (isResponse(admin)) return admin;
-  return Response.json({ tools: await listTools() });
+  return listResponse(req, "tools", listTools);
 }
 
 export async function POST(req: Request) {

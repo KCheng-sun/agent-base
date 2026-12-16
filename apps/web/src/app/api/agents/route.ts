@@ -1,11 +1,12 @@
 import { agentCreateSchema } from "@agent-base/core";
 import { isResponse, requireUser } from "@/lib/server/auth";
 import { createAgent, listAgents } from "@/lib/server/agents";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
-  return Response.json({ agents: await listAgents() });
+  return listResponse(req, "agents", listAgents);
 }
 
 export async function POST(req: Request) {

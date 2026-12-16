@@ -31,7 +31,7 @@
    - 会话列表行去掉 `runs` 数组（UI 未使用），改为 `runCount` + `lastRun` 摘要。
 5. **流程图组件 `ProcessGraph`**（`apps/web/src/components/process-graph.tsx`）：
    - 布局：CSS grid（主干 / 子框），节点卡片间用绝对定位的 `<svg>` 画竖线 + 箭头；子智能体子流程包在带标题的 `<fieldset>` 风格容器框内，与父节点用折线连接。不计算自由坐标，连线只依赖卡片间距。
-   - 状态：`selectedSeq`、`expanded`（子树懒加载，沿用 `ChildRunTree` 的 fetch）、`view: "graph" | "list"`、`live`（运行未结束时订阅 `/v1/runs/{id}/events`，`step` / `status` 事件触发重取 `GET /api/runs/{id}` 并重建节点，终态时停止）。节点状态由步骤的 `finished_at` / `error` 与运行状态推出：进行中 / 等待批准 / 失败 / 完成。
+   - 状态：`selectedSeq`、`collapsedIds`（子智能体容器框默认全部展开，只记用户收起的；子运行详情按需 fetch）、`view: "graph" | "list"`、`live`（运行未结束时订阅 `/v1/runs/{id}/events`，`step` / `status` 事件触发重取 `GET /api/runs/{id}` 并重建节点，终态时停止）。节点状态由步骤的 `finished_at` / `error` 与运行状态推出：进行中 / 等待批准 / 失败 / 完成。
    - 节点详情用 `Sheet`（右侧，`SheetTitle` = 节点名），内容：输入 / 输出 / token / 耗时 / 错误 / 失败尝试 + 「从此处重跑」「打开子运行」；Esc 关闭并回焦。
    - `ProcessPanel`（对话）复用 `ProcessGraph`，子智能体容器框在窄屏全宽。
    - 节点保留 `data-node-kind` / `data-seq`；现有 e2e 改到图节点上，「列表视图」保留一条用例。

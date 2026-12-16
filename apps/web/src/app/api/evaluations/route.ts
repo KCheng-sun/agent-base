@@ -1,10 +1,11 @@
 import { isResponse, requireUser } from "@/lib/server/auth";
 import { createEvaluation, evaluationCreateSchema, listEvaluations } from "@/lib/server/evaluations";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
-  return Response.json({ evaluations: await listEvaluations() });
+  return listResponse(req, "evaluations", listEvaluations);
 }
 
 export async function POST(req: Request) {

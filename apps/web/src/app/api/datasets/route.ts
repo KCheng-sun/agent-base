@@ -1,10 +1,11 @@
 import { isResponse, requireUser } from "@/lib/server/auth";
 import { createDataset, datasetCreateSchema, listDatasets } from "@/lib/server/datasets";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
-  return Response.json({ datasets: await listDatasets() });
+  return listResponse(req, "datasets", listDatasets);
 }
 
 export async function POST(req: Request) {

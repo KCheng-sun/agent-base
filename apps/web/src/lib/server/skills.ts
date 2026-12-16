@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import type { skillCreateSchema, skillUpdateSchema } from "@agent-base/core";
 import { agent_skills, agents, skill_attachments, skills } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
 import { parseSkillZip } from "./skill-zip";
 
@@ -48,9 +49,13 @@ const toView = async (row: SkillRow): Promise<SkillView> => ({
   updatedAt: row.updated_at,
 });
 
-export async function listSkills(): Promise<SkillView[]> {
-  const rows = await db.select().from(skills).orderBy(skills.name);
-  return Promise.all(rows.map(toView));
+export async function listSkills(paging: PagingInput = {}): Promise<Page<SkillView>> {
+  const page = await paginate(
+    paging,
+    (limit, offset) => db.select({ row: skills, _total: totalField() }).from(skills).orderBy(skills.name).limit(limit).offset(offset),
+    (r) => r.row,
+  );
+  return { ...page, items: await Promise.all(page.items.map(toView)) };
 }
 
 export async function getSkill(id: string): Promise<SkillView | undefined> {

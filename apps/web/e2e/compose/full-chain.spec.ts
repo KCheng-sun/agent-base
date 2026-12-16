@@ -155,10 +155,10 @@ test("全链路：管理员 → 供应商(桩) → 发布示例 → API 发起 �
   await page.goto("/runs");
   await expect(page.getByRole("link", { name: "示例智能体" })).toBeVisible({ timeout: 60_000 });
   await page.goto(`/runs/${runId}`);
-  const toolNode = page.locator('details[data-node-kind="tool"]');
+  const toolNode = page.locator('[data-node-kind="tool"]');
   await expect(toolNode).toBeVisible({ timeout: 60_000 });
-  await expect(toolNode.locator("summary")).toContainText("调用工具 notify");
-  await expect(toolNode.locator("summary")).toContainText("等待批准");
+  await expect(toolNode).toContainText("调用工具 notify");
+  await expect(toolNode).toContainText("等待批准");
   const approval = page.getByLabel("待批准操作");
   await expect(approval).toBeVisible();
   await expect(approval.getByText("notify")).toBeVisible();

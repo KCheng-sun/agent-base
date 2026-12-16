@@ -3,17 +3,19 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../src/lib/server/db";
 import { agent_versions, evaluation_scores, evaluations, run_steps, runs } from "@agent-base/db/schema";
-import { mustCookie, post, resetDb } from "./setup";
+import { mustCookie, patch, post, resetDb } from "./setup";
 import { createAgent, publishAgent, type AgentView } from "../src/lib/server/agents";
 import { createDataset, createDatasetCase } from "../src/lib/server/datasets";
 import {
   createEvaluation,
+  findEvaluation,
   getEvaluationReport,
   listEvaluations,
   setOnlineStatus,
 } from "../src/lib/server/evaluations";
 import { POST as setupRoute } from "../src/app/api/auth/setup/route";
 import { POST as loginRoute } from "../src/app/api/auth/login/route";
+import { PATCH as patchRoute } from "../src/app/api/evaluations/[id]/route";
 
 const POLICY = { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null };
 let cookie: string;
@@ -75,7 +77,7 @@ describe("离线评测", () => {
       expect(r.agent_version_id).toBe((await listVersionsOf(agent.id))[0]!.id);
       expect(r.dataset_case_id).toBeDefined();
     }
-    expect((await listEvaluations()).map((e) => e.name)).toEqual(["v1 基线"]);
+    expect((await listEvaluations()).items.map((e) => e.name)).toEqual(["v1 基线"]);
   });
 
   it("报告：均分、分布、逐用例对比上一版本，含失败运行与无法解析的评审", async () => {
@@ -115,11 +117,11 @@ describe("离线评测", () => {
     expect(report.scoreSummary.distribution).toEqual({ 1: 0, 2: 0, 3: 0, 4: 2, 5: 1 });
     expect(report.baseline).toEqual({ evaluationId: e1.id, name: "e-v1", version: 1 });
     // 逐用例核对（按用例创建顺序）
-    expect(report.cases.map((c) => c.caseId)).toEqual([c1.id, c2.id, c3.id, c4.id]);
+    expect(report.cases.items.map((c) => c.caseId)).toEqual([c1.id, c2.id, c3.id, c4.id]);
     // 每条用例带所属运行 id（报告页「查看运行」链接依赖它）
     const e2Runs = await db.select({ id: runs.id, caseId: runs.dataset_case_id }).from(runs).where(eq(runs.evaluation_id, e2.id));
-    for (const c of report.cases) expect(c.runId).toBe(e2Runs.find((r) => r.caseId === c.caseId)!.id);
-    const byCase = new Map(report.cases.map((c) => [c.caseId, c]));
+    for (const c of report.cases.items) expect(c.runId).toBe(e2Runs.find((r) => r.caseId === c.caseId)!.id);
+    const byCase = new Map(report.cases.items.map((c) => [c.caseId, c]));
     expect(byCase.get(c1.id)).toMatchObject({ score: 5, baselineScore: 3, delta: 2, output: "out-0", reason: "r5" });
     expect(byCase.get(c2.id)).toMatchObject({ score: null, baselineScore: 4, delta: null, reason: "运行失败：timeout" });
     expect(byCase.get(c3.id)).toMatchObject({ score: 4, baselineScore: 2, delta: 2 });
@@ -144,7 +146,7 @@ describe("离线评测", () => {
     await db.execute(sql`update evaluations set status = 'completed', finished_at = now() where id = ${ev.id}::uuid`);
     const report = (await getEvaluationReport(ev.id))!;
     expect(report.baseline).toBeNull();
-    const failed = report.cases.find((c) => c.reason.startsWith("运行失败"))!;
+    const failed = report.cases.items.find((c) => c.reason.startsWith("运行失败"))!;
     expect(failed.score).toBeNull();
     expect(failed.reason).toBe("运行失败：model_error");
   });
@@ -159,6 +161,36 @@ describe("离线评测", () => {
     await setOnlineStatus(first.id, "paused");
     const second = await createEvaluation({ kind: "online", name: "第二条", agentId: agent.id, judge: JUDGE, sampleRate: 0.3 });
     expect(second.status).toBe("active");
+  });
+});
+
+describe("编辑评测", () => {
+  const patchEval = (id: string, body: unknown) => patchRoute(patch(body, cookie), { params: Promise.resolve({ id }) });
+
+  it("在线评测可改名称 / 评分标准 / judge / 抽样率，回读到新值", async () => {
+    const agent = await seedAgent("E");
+    const ev = await createEvaluation({ kind: "online", name: "在线", agentId: agent.id, judge: JUDGE, sampleRate: 0.2, rubric: "旧标准" });
+    const judge = { providerId: randomUUID(), model: "judge-2" };
+    const res = await patchEval(ev.id, { name: "在线-改", rubric: "回答必须引用条款", sampleRate: 0.5, judge });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { evaluation: unknown }).evaluation).toMatchObject({ name: "在线-改", rubric: "回答必须引用条款", sampleRate: 0.5, judge });
+    expect(await findEvaluation(ev.id)).toMatchObject({ name: "在线-改", rubric: "回答必须引用条款", sampleRate: 0.5, judge });
+  });
+
+  it("离线评测改名称以外的字段返回 409「离线评测已结束，只能改名」，配置不变；只改名可以", async () => {
+    const agent = await seedAgent("F");
+    await publishAgent(agent.id);
+    const ds = await createDataset({ name: "退款", description: "" });
+    await createDatasetCase(ds.id, { input: "q1" });
+    const { id: versionId } = (await listVersionsOf(agent.id))[0]!;
+    const ev = await createEvaluation({ kind: "offline", name: "离线", agentId: agent.id, versionId, datasetId: ds.id, judge: JUDGE, rubric: "标准" });
+    const conflict = await patchEval(ev.id, { judge: { providerId: randomUUID(), model: "judge-2" }, rubric: "新标准" });
+    expect(conflict.status).toBe(409);
+    expect(((await conflict.json()) as { error: string }).error).toBe("离线评测已结束，只能改名");
+    expect(await findEvaluation(ev.id)).toMatchObject({ name: "离线", rubric: "标准", judge: JUDGE });
+    const renamed = await patchEval(ev.id, { name: "离线-改" });
+    expect(renamed.status).toBe(200);
+    expect(await findEvaluation(ev.id)).toMatchObject({ name: "离线-改", rubric: "标准", judge: JUDGE });
   });
 });
 

@@ -1,11 +1,12 @@
 import { toolSourceCreateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
 import { listSources, registerMcpSource } from "@/lib/server/tools";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (isResponse(admin)) return admin;
-  return Response.json({ sources: await listSources() });
+  return listResponse(req, "sources", listSources);
 }
 
 export async function POST(req: Request) {

@@ -12,6 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { paramLocationLabel, sourceKindLabel, toolKindLabel } from "@/lib/ui/labels";
 import { listProviders } from "@/lib/server/model-providers";
 import { listSources, listTools } from "@/lib/server/tools";
+import { ALL, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { HttpToolDialog, HttpToolEditDialog } from "./http-tool-dialog";
 import { McpSourceDialog } from "./mcp-source-dialog";
 import { McpToolEditDialog } from "./mcp-tool-edit-dialog";
@@ -30,7 +32,7 @@ function SectionHeader({ title, action }: { title: string; action: React.ReactNo
   );
 }
 
-export default async function ToolsPage() {
+export default async function ToolsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user || user.role !== "admin") {
     return (
@@ -40,14 +42,17 @@ export default async function ToolsPage() {
       </div>
     );
   }
-  const [tools, sources, providers] = await Promise.all([listTools(), listSources(), listProviders()]);
-  const providerOptions = providers.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }));
+  const query = await searchParams;
+  // 工具列表走 ?page=，MCP 源走 ?sources=
+  const sourcesPaging = pagePaging({ page: query.sources });
+  const [tools, sources, providers] = await Promise.all([listTools(pagePaging(query)), listSources(sourcesPaging), listProviders(ALL)]);
+  const providerOptions = providers.items.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }));
   return (
     <div className="grid min-w-0 gap-8">
       <PageHeader title="工具库" description="注册 MCP 源与 HTTP 工具；标记为敏感的工具调用需要审批；被智能体草稿引用的工具不能删除" />
       <section className="grid min-w-0 gap-4">
-        <SectionHeader title="工具列表" action={tools.length > 0 ? <HttpToolDialog providers={providerOptions} /> : undefined} />
-        {tools.length === 0 ? (
+        <SectionHeader title="工具列表" action={tools.items.length > 0 ? <HttpToolDialog providers={providerOptions} /> : undefined} />
+        {tools.items.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -61,7 +66,7 @@ export default async function ToolsPage() {
             </EmptyContent>
           </Empty>
         ) : null}
-        {tools.length > 0 ? (
+        {tools.items.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0 [&>[data-slot=table-container]]:max-h-[32rem]">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
@@ -74,7 +79,7 @@ export default async function ToolsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {tools.map((t) => (
+                {tools.items.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell className="font-medium">{t.name}</TableCell>
                     <TableCell className="whitespace-nowrap">
@@ -105,12 +110,13 @@ export default async function ToolsPage() {
                 ))}
               </TableBody>
             </Table>
+          <Pager of={tools} href="/tools" query={query} className="border-t" />
           </Card>
         ) : null}
       </section>
       <section className="grid min-w-0 gap-4">
-        <SectionHeader title="MCP 源" action={sources.length > 0 ? <McpSourceDialog /> : undefined} />
-        {sources.length === 0 ? (
+        <SectionHeader title="MCP 源" action={sources.items.length > 0 ? <McpSourceDialog /> : undefined} />
+        {sources.items.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -124,7 +130,7 @@ export default async function ToolsPage() {
             </EmptyContent>
           </Empty>
         ) : null}
-        {sources.length > 0 ? (
+        {sources.items.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0 [&>[data-slot=table-container]]:max-h-[32rem]">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
@@ -137,7 +143,7 @@ export default async function ToolsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sources.map((s) => (
+                {sources.items.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell className="font-medium">{s.name}</TableCell>
                     <TableCell className="whitespace-nowrap">{sourceKindLabel(s.kind)}</TableCell>
@@ -159,6 +165,7 @@ export default async function ToolsPage() {
                 ))}
               </TableBody>
             </Table>
+          <Pager of={sources} href="/tools" query={query} param="sources" className="border-t" />
           </Card>
         ) : null}
       </section>

@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getAgent, listAgents, listVersions } from "@/lib/server/agents";
+import { ALL, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { listProviders } from "@/lib/server/model-providers";
 import { listTools } from "@/lib/server/tools";
 import { listSkills } from "@/lib/server/skills";
@@ -18,7 +20,7 @@ export const metadata: Metadata = { title: "智能体 · Agent Base" };
 
 export const dynamic = "force-dynamic";
 
-export default async function AgentEditPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AgentEditPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
@@ -40,18 +42,21 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
       </div>
     );
   }
-  const [providers, tools, skills, versions, allAgents] = await Promise.all([
-    listProviders(),
-    listTools(),
-    listSkills(),
-    listVersions(id),
-    listAgents(),
+  const sp = await searchParams;
+  // 版本表分页（?page=）；全量版本只用来判断生产版本与子智能体钉住的版本
+  const [providers, tools, skills, versions, allVersions, allAgents] = await Promise.all([
+    listProviders(ALL),
+    listTools(ALL),
+    listSkills(ALL),
+    listVersions(id, pagePaging(sp)),
+    listVersions(id, ALL),
+    listAgents(ALL),
   ]);
-  const publishedOthers = allAgents.filter((a) => a.id !== id && a.productionVersionId !== null);
+  const publishedOthers = allAgents.items.filter((a) => a.id !== id && a.productionVersionId !== null);
   const prodVersionsByAgent = new Map(
     await Promise.all(
       publishedOthers.map(async (a) => {
-        const vs = await listVersions(a.id);
+        const vs = (await listVersions(a.id, ALL)).items;
         const prod = vs.find((v) => v.isProduction);
         return [a.id, prod ?? null] as const;
       }),
@@ -60,7 +65,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
   const subagentOptions = publishedOthers
     .map((a) => ({ id: a.id, name: a.name, description: a.description, prodVersion: prodVersionsByAgent.get(a.id)?.version ?? 0 }))
     .filter((a) => a.prodVersion > 0);
-  const prodVersion = versions.find((v) => v.isProduction);
+  const prodVersion = allVersions.items.find((v) => v.isProduction);
   const snapshotSubagents = prodVersion?.config.subagents ?? [];
   return (
     <div className="grid gap-8">
@@ -75,9 +80,9 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
       />
       <AgentEditForm
         agent={agent}
-        providers={providers.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }))}
-        tools={tools.map((t) => ({ id: t.id, name: t.name, sensitive: t.sensitive }))}
-        skills={skills.map((s) => ({ id: s.id, name: s.name }))}
+        providers={providers.items.map((p) => ({ id: p.id, name: p.name, models: p.models.map((m) => ({ id: m.id })) }))}
+        tools={tools.items.map((t) => ({ id: t.id, name: t.name, sensitive: t.sensitive }))}
+        skills={skills.items.map((s) => ({ id: s.id, name: s.name }))}
         subagents={subagentOptions}
       />
       {snapshotSubagents.length > 0 ? (
@@ -121,8 +126,8 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
       ) : null}
       <section className="grid gap-4">
         <SectionTitle>版本</SectionTitle>
-        {versions.length === 0 ? <p className="text-sm text-muted-foreground">从未发布。</p> : null}
-        {versions.length > 0 ? (
+        {versions.items.length === 0 ? <p className="text-sm text-muted-foreground">从未发布。</p> : null}
+        {versions.items.length > 0 ? (
           <Card className="gap-0 overflow-hidden py-0">
             <Table>
               <TableHeader>
@@ -134,7 +139,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {versions.map((v) => (
+                {versions.items.map((v) => (
                   <TableRow key={v.id}>
                     <TableCell className="font-medium">v{v.version}</TableCell>
                     <TableCell className="text-muted-foreground tabular-nums">{v.createdAt.toLocaleString("zh-CN")}</TableCell>
@@ -146,6 +151,7 @@ export default async function AgentEditPage({ params }: { params: Promise<{ id: 
                 ))}
               </TableBody>
             </Table>
+            <Pager of={versions} href={`/agents/${id}`} query={sp} className="border-t" />
           </Card>
         ) : null}
       </section>

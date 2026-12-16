@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { FileText } from "lucide-react";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getDataset } from "@/lib/server/datasets";
+import { pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { TruncatedText } from "@/components/truncated-text";
@@ -15,7 +17,7 @@ import { CaseCreateDialog } from "./case-create-dialog";
 export const metadata: Metadata = { title: "用例集详情 · Agent Base" };
 export const dynamic = "force-dynamic";
 
-export default async function DatasetDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DatasetDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -26,7 +28,8 @@ export default async function DatasetDetailPage({ params }: { params: Promise<{ 
     );
   }
   const { id } = await params;
-  const dataset = await getDataset(id);
+  const sp = await searchParams;
+  const dataset = await getDataset(id, pagePaging(sp));
   if (!dataset) {
     return (
       <div className="grid gap-6">
@@ -42,18 +45,18 @@ export default async function DatasetDetailPage({ params }: { params: Promise<{ 
     <div className="grid min-w-0 gap-6">
       <PageHeader
         title={dataset.name}
-        description={dataset.description || `共 ${dataset.cases.length} 条用例`}
+        description={dataset.description || `共 ${dataset.caseCount} 条用例`}
         actions={
           <div className="flex items-center gap-3">
             <Link href="/evaluations" className="text-sm text-muted-foreground underline-offset-3 hover:underline">
               返回评测
             </Link>
-            {dataset.cases.length > 0 ? addButton : null}
+            {dataset.caseCount > 0 ? addButton : null}
           </div>
         }
       />
 
-      {dataset.cases.length === 0 ? (
+      {dataset.caseCount === 0 ? (
         <Empty className="min-h-64">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -75,7 +78,7 @@ export default async function DatasetDetailPage({ params }: { params: Promise<{ 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {dataset.cases.map((c) => (
+              {dataset.cases.items.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="max-w-md font-medium">
                     <TruncatedText text={c.input} />
@@ -95,6 +98,7 @@ export default async function DatasetDetailPage({ params }: { params: Promise<{ 
               ))}
             </TableBody>
           </Table>
+          <Pager of={dataset.cases} href={`/datasets/${id}`} query={sp} className="border-t" />
         </Card>
       )}
     </div>

@@ -16,7 +16,7 @@ import type { SessionDetail } from "@/lib/server/sessions";
 type Run = ChatRunDetail["run"];
 
 /** 历史运行 → 「用户 / 助手」消息对：步骤、待审批、失败原因都已带齐，渲染与对话页同一套组件。 */
-function toMessages(runs: SessionDetail["runs"]): ChatMessage[] {
+function toMessages(runs: SessionDetail["runs"]["items"]): ChatMessage[] {
   return runs.flatMap((r) => {
     const run: Run = { id: r.id, status: r.status, input: r.input, finalOutput: r.finalOutput, failureReason: r.failureReason, createdAt: r.createdAt, pendingApproval: r.pendingApproval };
     return [{ role: "user", text: r.input }, applyRunDetail(newAssistant(r.id), { run, steps: r.steps })] as ChatMessage[];
@@ -27,7 +27,7 @@ function toMessages(runs: SessionDetail["runs"]): ChatMessage[] {
 export function SessionReplay({ detail, updatedAtText }: { detail: SessionDetail; updatedAtText: string }) {
   const { session, runs } = detail;
   const router = useRouter();
-  const messages = toMessages(runs);
+  const messages = toMessages(runs.items);
 
   async function onDelete() {
     if (!(await mutate(`/api/sessions/${session.id}`, { method: "DELETE" }, "删除会话失败"))) return;
@@ -52,7 +52,7 @@ export function SessionReplay({ detail, updatedAtText }: { detail: SessionDetail
             <span>{session.agentName}</span>
             <Badge variant="secondary">{runModeLabel(session.mode)}</Badge>
             <span>
-              {runs.length} 轮 · 最近活跃 {updatedAtText}
+              {runs.total} 轮 · 最近活跃 {updatedAtText}
             </span>
           </p>
         </div>

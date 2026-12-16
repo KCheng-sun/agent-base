@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { JudgeModelRef } from "@agent-base/db/schema";
 import { agent_versions, agents, dataset_cases, datasets, evaluation_scores, evaluations, runs } from "@agent-base/db/schema";
+import { normalizePaging, paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
 
 export const judgeModelRefSchema = z.object({
@@ -54,6 +55,8 @@ export interface EvaluationListItem {
   datasetName: string | null;
   caseCount: number;
   sampleRate: number | null;
+  rubric: string;
+  judge: JudgeModelRef;
   status: EvaluationStatus;
   scoreMean: number | null;
   createdAt: Date;
@@ -70,9 +73,21 @@ const scoreMeanSub = sql<number | null>`(
   where es.evaluation_id = ${evaluations.id} and es.score is not null
 )`;
 
-export async function listEvaluations(): Promise<EvaluationListItem[]> {
-  const rows = await db
-    .select({
+export function listEvaluations(paging: PagingInput = {}): Promise<Page<EvaluationListItem>> {
+  return queryEvaluations(paging);
+}
+
+/** 单条（按 id）；与列表同构，供更新 / 报告 / 删除后回读。 */
+export async function findEvaluation(id: string): Promise<EvaluationListItem | undefined> {
+  return (await queryEvaluations({ pageSize: 1 }, eq(evaluations.id, id))).items[0];
+}
+
+async function queryEvaluations(paging: PagingInput, where?: SQL): Promise<Page<EvaluationListItem>> {
+  const page = await paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
       id: evaluations.id,
       name: evaluations.name,
       kind: evaluations.kind,
@@ -81,25 +96,34 @@ export async function listEvaluations(): Promise<EvaluationListItem[]> {
       datasetId: evaluations.dataset_id,
       datasetName: datasets.name,
       sampleRate: evaluations.sample_rate,
+      rubric: evaluations.rubric,
+      judge: evaluations.judge_model_json,
       status: evaluations.status,
       createdAt: evaluations.created_at,
       finishedAt: evaluations.finished_at,
       scoreMean: scoreMeanSub,
       versionId: evaluations.agent_version_id,
       version: agent_versions.version,
+      _total: totalField(),
     })
     .from(evaluations)
     .innerJoin(agents, eq(agents.id, evaluations.agent_id))
     .leftJoin(agent_versions, eq(agent_versions.id, evaluations.agent_version_id))
     .leftJoin(datasets, eq(datasets.id, evaluations.dataset_id))
-    .orderBy(desc(evaluations.created_at));
+    .where(where ?? sql`true`)
+    .orderBy(desc(evaluations.created_at))
+    .limit(limit)
+    .offset(offset),
+    ({ _total, ...r }) => r,
+  );
+  const rows = page.items;
   const caseCounts = await db
     .select({ evaluationId: runs.evaluation_id, n: sql<number>`count(*)::int`.mapWith(Number) })
     .from(runs)
     .where(sql`${runs.evaluation_id} is not null`)
     .groupBy(runs.evaluation_id);
   const countMap = new Map(caseCounts.map((c) => [c.evaluationId!, c.n]));
-  return rows.map((r) => ({
+  return { ...page, items: rows.map((r) => ({
     id: r.id,
     name: r.name,
     kind: r.kind as "offline" | "online",
@@ -111,11 +135,13 @@ export async function listEvaluations(): Promise<EvaluationListItem[]> {
     datasetName: r.datasetName,
     caseCount: countMap.get(r.id) ?? 0,
     sampleRate: r.sampleRate,
+    rubric: r.rubric,
+    judge: r.judge,
     status: r.status as EvaluationStatus,
     scoreMean: r.scoreMean != null ? Number(r.scoreMean) : null,
     createdAt: r.createdAt,
     finishedAt: r.finishedAt,
-  }));
+  })) };
 }
 
 export async function getEvaluation(id: string) {
@@ -185,21 +211,25 @@ export async function createEvaluation(raw: EvaluationCreateInput): Promise<Eval
     if (isUniqueViolation(e)) throw new Error("该智能体已有 active 的在线评审配置，请先暂停现有配置");
     throw e;
   }
-  return (await listEvaluations()).find((e) => e.id === id)!;
+  return (await findEvaluation(id))!;
 }
 
+/** 编辑评测（design D3）：都可改名；评分标准 / judge / 抽样率只对在线评测开放，离线评测已跑完，改了就对不上已存分数。 */
 export async function updateEvaluation(
   id: string,
   input: z.infer<typeof evaluationUpdateSchema>,
-): Promise<EvaluationListItem | undefined> {
+): Promise<{ evaluation: EvaluationListItem } | { error: string } | undefined> {
+  const current = await findEvaluation(id);
+  if (!current) return undefined;
+  const beyondName = input.rubric !== undefined || input.sampleRate !== undefined || input.judge !== undefined;
+  if (current.kind === "offline" && beyondName) return { error: "离线评测已结束，只能改名" };
   const patch: Partial<typeof evaluations.$inferInsert> = {};
   if (input.name !== undefined) patch.name = input.name;
   if (input.rubric !== undefined) patch.rubric = input.rubric;
   if (input.sampleRate !== undefined) patch.sample_rate = input.sampleRate;
   if (input.judge !== undefined) patch.judge_model_json = input.judge;
-  const [row] = await db.update(evaluations).set(patch).where(eq(evaluations.id, id)).returning({ id: evaluations.id });
-  if (!row) return undefined;
-  return (await listEvaluations()).find((e) => e.id === row.id);
+  await db.update(evaluations).set(patch).where(eq(evaluations.id, id));
+  return { evaluation: (await findEvaluation(id))! };
 }
 
 export async function setOnlineStatus(
@@ -212,7 +242,7 @@ export async function setOnlineStatus(
     .where(and(eq(evaluations.id, id), eq(evaluations.kind, "online")))
     .returning({ id: evaluations.id });
   if (!row) return undefined;
-  return (await listEvaluations()).find((e) => e.id === row.id);
+  return findEvaluation(row.id);
 }
 
 export interface EvaluationReportCase {
@@ -242,68 +272,88 @@ export interface EvaluationReport {
   evaluation: EvaluationListItem;
   scoreSummary: { mean: number | null; scored: number; distribution: Record<1 | 2 | 3 | 4 | 5, number> };
   baseline: { evaluationId: string; name: string; version: number } | null;
-  cases: EvaluationReportCase[];
-  recentScores: EvaluationRecentScore[];
+  cases: Page<EvaluationReportCase>;
+  recentScores: Page<EvaluationRecentScore>;
+}
+
+const emptyPage = (paging: PagingInput): Page<never> => ({ items: [], total: 0, ...normalizePaging(paging) });
+
+async function scoreSummaryOf(evaluationId: string): Promise<EvaluationReport["scoreSummary"]> {
+  const rows = await db.select({ score: evaluation_scores.score }).from(evaluation_scores).where(eq(evaluation_scores.evaluation_id, evaluationId));
+  const scores = rows.map((r) => r.score).filter((s): s is number => s != null);
+  const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const s of scores) distribution[s as 1 | 2 | 3 | 4 | 5]++;
+  return {
+    mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
+    scored: scores.length,
+    distribution,
+  };
 }
 
 /** 报告：均分 / 分布 / 逐用例；基线 = 同用例集、同智能体其他版本最近一次已完成评测。 */
-export async function getEvaluationReport(id: string): Promise<EvaluationReport | null> {
-  const item = (await listEvaluations()).find((e) => e.id === id);
+export async function getEvaluationReport(id: string, paging: PagingInput = {}): Promise<EvaluationReport | null> {
+  const item = await findEvaluation(id);
   if (!item) return null;
+  // 汇总按全部评分行算，用例表 / 最近评分只取一页
+  const scoreSummary = await scoreSummaryOf(id);
 
   if (item.kind === "online") {
-    const scoreRows = await db
-      .select({
-        runId: evaluation_scores.run_id,
-        input: runs.input,
-        output: runs.final_output,
-        score: evaluation_scores.score,
-        reason: evaluation_scores.reason,
-        createdAt: evaluation_scores.created_at,
-      })
-      .from(evaluation_scores)
-      .innerJoin(runs, eq(runs.id, evaluation_scores.run_id))
-      .where(eq(evaluation_scores.evaluation_id, id))
-      .orderBy(desc(evaluation_scores.created_at))
-      .limit(100);
-    const valid = scoreRows.filter((r) => r.score != null).map((r) => r.score!);
-    const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    for (const s of valid) distribution[s as 1 | 2 | 3 | 4 | 5]++;
+    const recentScores = await paginate(
+      paging,
+      (limit, offset) =>
+        db
+          .select({
+            runId: evaluation_scores.run_id,
+            input: runs.input,
+            output: runs.final_output,
+            score: evaluation_scores.score,
+            reason: evaluation_scores.reason,
+            createdAt: evaluation_scores.created_at,
+            _total: totalField(),
+          })
+          .from(evaluation_scores)
+          .innerJoin(runs, eq(runs.id, evaluation_scores.run_id))
+          .where(eq(evaluation_scores.evaluation_id, id))
+          .orderBy(desc(evaluation_scores.created_at))
+          .limit(limit)
+          .offset(offset),
+      ({ _total, ...r }) => r,
+    );
     return {
       evaluation: item,
-      scoreSummary: {
-        mean: valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null,
-        scored: valid.length,
-        distribution,
-      },
+      scoreSummary,
       baseline: null,
-      cases: [],
-      recentScores: scoreRows,
+      cases: emptyPage(paging),
+      recentScores,
     };
   }
 
-  const rows = await db
-    .select({
-      caseId: dataset_cases.id,
-      input: dataset_cases.input,
-      expected: dataset_cases.expected,
-      runId: runs.id,
-      output: runs.final_output,
-      runStatus: runs.status,
-      failureReason: runs.failure_reason,
-      score: evaluation_scores.score,
-      reason: evaluation_scores.reason,
-      caseCreatedAt: dataset_cases.created_at,
-    })
-    .from(runs)
-    .innerJoin(dataset_cases, eq(dataset_cases.id, runs.dataset_case_id))
-    .leftJoin(evaluation_scores, and(eq(evaluation_scores.run_id, runs.id), eq(evaluation_scores.evaluation_id, id)))
-    .where(eq(runs.evaluation_id, id))
-    .orderBy(asc(dataset_cases.created_at));
-
-  const scores = rows.filter((r) => r.score != null).map((r) => r.score!);
-  const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  for (const s of scores) distribution[s as 1 | 2 | 3 | 4 | 5]++;
+  const rows = await paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
+          caseId: dataset_cases.id,
+          input: dataset_cases.input,
+          expected: dataset_cases.expected,
+          runId: runs.id,
+          output: runs.final_output,
+          runStatus: runs.status,
+          failureReason: runs.failure_reason,
+          score: evaluation_scores.score,
+          reason: evaluation_scores.reason,
+          caseCreatedAt: dataset_cases.created_at,
+          _total: totalField(),
+        })
+        .from(runs)
+        .innerJoin(dataset_cases, eq(dataset_cases.id, runs.dataset_case_id))
+        .leftJoin(evaluation_scores, and(eq(evaluation_scores.run_id, runs.id), eq(evaluation_scores.evaluation_id, id)))
+        .where(eq(runs.evaluation_id, id))
+        .orderBy(asc(dataset_cases.created_at))
+        .limit(limit)
+        .offset(offset),
+    ({ _total, ...r }) => r,
+  );
 
   let baseline: EvaluationReport["baseline"] = null;
   let baselineScores = new Map<string, number | null>();
@@ -336,14 +386,10 @@ export async function getEvaluationReport(id: string): Promise<EvaluationReport 
 
   return {
     evaluation: item,
-    scoreSummary: {
-      mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
-      scored: scores.length,
-      distribution,
-    },
+    scoreSummary,
     baseline,
-    recentScores: [],
-    cases: rows.map((r) => {
+    recentScores: emptyPage(paging),
+    cases: { ...rows, items: rows.items.map((r) => {
       const baselineScore = baselineScores.get(r.caseId) ?? null;
       return {
         caseId: r.caseId,
@@ -359,6 +405,6 @@ export async function getEvaluationReport(id: string): Promise<EvaluationReport 
         baselineScore,
         delta: r.score != null && baselineScore != null ? r.score - baselineScore : null,
       };
-    }),
+    }) },
   };
 }

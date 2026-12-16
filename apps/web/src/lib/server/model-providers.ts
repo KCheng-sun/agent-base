@@ -1,6 +1,7 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { z } from "zod";
 import { agents, model_providers, type ProviderModel } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import type { providerCreateSchema, providerUpdateSchema } from "@agent-base/core";
 import { cipher } from "./cipher";
 import { db } from "./db";
@@ -40,9 +41,18 @@ export function decryptApiKey(row: Pick<ProviderRow, "api_key_enc">): string {
   return cipher.decrypt(row.api_key_enc);
 }
 
-export async function listProviders(): Promise<ProviderView[]> {
-  const rows = await db.select().from(model_providers).orderBy(model_providers.name);
-  return rows.map(toView);
+/** 新建 / 改名时的同名校验 */
+export async function providerNameExists(name: string): Promise<boolean> {
+  return !!(await db.select({ id: model_providers.id }).from(model_providers).where(eq(model_providers.name, name)).limit(1))[0];
+}
+
+export function listProviders(paging: PagingInput = {}): Promise<Page<ProviderView>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db.select({ row: model_providers, _total: totalField() }).from(model_providers).orderBy(model_providers.name).limit(limit).offset(offset),
+    (r) => toView(r.row),
+  );
 }
 
 export async function createProvider(input: ProviderCreate): Promise<ProviderView> {

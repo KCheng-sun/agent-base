@@ -75,3 +75,8 @@ pnpm install
 pnpm -r typecheck && pnpm -r test   # 单测/集成测试（串行：各包共用一个测试库；需要 .env 里的 TEST_DATABASE_URL 与 MASTER_KEY）
 pnpm --filter @agent-base/web test:e2e   # Playwright（需要 DATABASE_URL/MASTER_KEY，桩模型由 spec 内置）
 ```
+
+## 接口
+
+- 对外 `/v1`：鉴权、发起运行、查询结果、事件流，见 [API 接入文档](apps/web/docs/api.md)。
+- 管理接口 `/api/*`（控制台使用，cookie 会话）：所有列表接口都是服务端分页——`?page=`（默认 1）、`?pageSize=`（默认 20，上限 100），不合法回 400；响应保留原来的数组键，并带 `pagination: { page, pageSize, total, totalPages }`。嵌套列表同样分页：`GET /api/sessions/{id}?page=`（会话运行）、`GET /api/datasets/{id}?page=`（用例表）、`GET /api/evaluations/{id}?page=`（报告用例 / 最近评分）、`GET /api/runs?parent=<id>` 与 `?forked=<id>`（某运行的子运行 / 派生运行）。

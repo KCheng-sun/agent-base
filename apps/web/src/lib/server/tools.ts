@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { discoverMcpTools, mask, validateInputSchema, type ToolDefinition } from "@agent-base/core";
 import type { httpToolCreateSchema, httpToolUpdateSchema, toolSourceCreateSchema } from "@agent-base/core";
 import { agent_tools, agents, tool_sources, tools } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { cipher } from "./cipher";
 import { db } from "./db";
 
@@ -75,14 +76,22 @@ const toToolView = (row: ToolRow): ToolView => ({
   updatedAt: row.updated_at,
 });
 
-export async function listTools(): Promise<ToolView[]> {
-  const rows = await db.select().from(tools).orderBy(tools.name);
-  return rows.map(toToolView);
+export function listTools(paging: PagingInput = {}): Promise<Page<ToolView>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db.select({ row: tools, _total: totalField() }).from(tools).orderBy(tools.name).limit(limit).offset(offset),
+    (r) => toToolView(r.row),
+  );
 }
 
-export async function listSources(): Promise<ToolSourceView[]> {
-  const rows = await db.select().from(tool_sources).orderBy(tool_sources.name);
-  return rows.map(toSourceView);
+export function listSources(paging: PagingInput = {}): Promise<Page<ToolSourceView>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db.select({ row: tool_sources, _total: totalField() }).from(tool_sources).orderBy(tool_sources.name).limit(limit).offset(offset),
+    (r) => toSourceView(r.row),
+  );
 }
 
 /** 引用某工具（或某源下全部工具）的未删除智能体草稿。 */

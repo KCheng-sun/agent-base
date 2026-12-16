@@ -3,6 +3,8 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getEvaluationReport } from "@/lib/server/evaluations";
+import { pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { TruncatedText } from "@/components/truncated-text";
@@ -15,7 +17,7 @@ import { EvaluationOnlineToggle } from "../evaluation-online-toggle";
 export const metadata: Metadata = { title: "评测报告 · Agent Base" };
 export const dynamic = "force-dynamic";
 
-export default async function EvaluationReportPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EvaluationReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -26,7 +28,8 @@ export default async function EvaluationReportPage({ params }: { params: Promise
     );
   }
   const { id } = await params;
-  const report = await getEvaluationReport(id);
+  const sp = await searchParams;
+  const report = await getEvaluationReport(id, pagePaging(sp));
   if (!report) {
     return (
       <div className="grid gap-6">
@@ -115,7 +118,7 @@ export default async function EvaluationReportPage({ params }: { params: Promise
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {cases.map((c) => (
+                {cases.items.map((c) => (
                   <TableRow key={c.caseId}>
                     <TableCell className="max-w-xs font-medium">
                       <TruncatedText text={c.input} />
@@ -145,6 +148,7 @@ export default async function EvaluationReportPage({ params }: { params: Promise
                 ))}
               </TableBody>
             </Table>
+            <Pager of={cases} href={`/evaluations/${id}`} query={sp} className="border-t" />
           </Card>
         </section>
       ) : (
@@ -161,14 +165,14 @@ export default async function EvaluationReportPage({ params }: { params: Promise
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recentScores.length === 0 ? (
+                {recentScores.items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center text-muted-foreground">
                       暂无抽样打分记录
                     </TableCell>
                   </TableRow>
                 ) : (
-                  recentScores.map((s) => (
+                  recentScores.items.map((s) => (
                     <TableRow key={s.runId}>
                       <TableCell>
                         <Link href={`/runs/${s.runId}`} className="font-mono text-xs underline-offset-3 hover:underline">
@@ -187,6 +191,7 @@ export default async function EvaluationReportPage({ params }: { params: Promise
                 )}
               </TableBody>
             </Table>
+            <Pager of={recentScores} href={`/evaluations/${id}`} query={sp} className="border-t" />
           </Card>
         </section>
       )}

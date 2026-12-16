@@ -1,4 +1,5 @@
 import { isResponse, requireUser } from "@/lib/server/auth";
+import { pagePaging, paginationOf } from "@/lib/server/paging";
 import { datasetUpdateSchema, deleteDataset, getDataset, updateDataset } from "@/lib/server/datasets";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -7,9 +8,10 @@ export async function GET(req: Request, ctx: Ctx) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
   const { id } = await ctx.params;
-  const dataset = await getDataset(id);
+  // 用例表分页（?page=），不合法当第 1 页；总数字段 caseCount 仍按全部用例算
+  const dataset = await getDataset(id, pagePaging(Object.fromEntries(new URL(req.url).searchParams)));
   if (!dataset) return Response.json({ error: "用例集不存在" }, { status: 404 });
-  return Response.json({ dataset });
+  return Response.json({ dataset, pagination: paginationOf(dataset.cases) });
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {

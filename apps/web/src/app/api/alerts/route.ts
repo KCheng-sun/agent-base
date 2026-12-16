@@ -1,10 +1,11 @@
 import { AlertThresholdError, alertRuleCreateSchema, createAlertRule, listAlertRules } from "@/lib/server/alerts";
 import { isResponse, requireUser } from "@/lib/server/auth";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
-  return Response.json({ rules: await listAlertRules() });
+  return listResponse(req, "rules", listAlertRules);
 }
 
 export async function POST(req: Request) {

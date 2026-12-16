@@ -45,7 +45,7 @@ test("列表按最近活跃排序；进入即回放最近的会话", async ({ pa
   await expect(replay.getByRole("heading", { level: 2 })).toHaveText("第一次提问");
   await expect(replay.getByText("时间助手", { exact: true })).toBeVisible();
   await expect(replay.getByText("对话", { exact: true })).toBeVisible();
-  expect((await page.request.get(`/api/sessions?agentId=${time}`)).status()).toBe(200);
+  expect((await page.request.get(`/api/sessions?agentId=${time}&pageSize=100`)).status()).toBe(200);
 });
 
 test("筛选与搜索：按智能体、按标题或消息关键词", async ({ page, request }) => {
@@ -80,7 +80,7 @@ test("回放：多轮对话含思考过程与步骤面板，Markdown 回答原�
   await expect(replay.locator('details[data-reasoning="done"]')).toHaveCount(2);
   await expect(replay.locator('details[data-reasoning="done"]').first()).toContainText(REASONING.time);
   await expect(replay.locator('details[data-reasoning="done"]').first()).toContainText(REASONING.final);
-  await expect(replay.getByText(/过程 · 3 步/)).toHaveCount(2);
+  await expect(replay.getByText(/过程 · 4 步/)).toHaveCount(2);
   await expect(replay.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toHaveCount(2);
   // 回放是只读的：没有输入框
   await expect(page.getByLabel("输入消息")).toHaveCount(0);
@@ -106,7 +106,7 @@ test("继续对话：打开对应智能体的对话弹窗并沿用该会话", as
   await input.fill("接着问");
   await input.press("Enter");
   await expect(dialog.locator('[data-streamdown="strong"]', { hasText: "12:00" })).toHaveCount(3);
-  const { runs } = (await (await page.request.get(`/api/runs?agentId=${time}&sessionId=${first}`)).json()) as { runs: unknown[] };
+  const { runs } = (await (await page.request.get(`/api/runs?agentId=${time}&sessionId=${first}&pageSize=100`)).json()) as { runs: unknown[] };
   expect(runs).toHaveLength(3);
 });
 
@@ -134,9 +134,9 @@ test("删除：取消不变；确认后从列表消失，运行记录仍在", as
   // 选中的会话被删后右侧切到剩下的第一条，而不是留着已删内容
   await expect(replay).toHaveText(/第一次提问/);
 
-  const { sessions } = (await (await page.request.get(`/api/sessions?agentId=${time}`)).json()) as { sessions: Array<{ id: string }> };
+  const { sessions } = (await (await page.request.get(`/api/sessions?agentId=${time}&pageSize=100`)).json()) as { sessions: Array<{ id: string }> };
   expect(sessions.map((s) => s.id)).not.toContain(second);
-  const { runs } = (await (await page.request.get(`/api/runs?agentId=${time}`)).json()) as { runs: unknown[] };
+  const { runs } = (await (await page.request.get(`/api/runs?agentId=${time}&pageSize=100`)).json()) as { runs: unknown[] };
   expect(runs).toHaveLength(3);
 });
 

@@ -78,7 +78,7 @@
     --accent: oklch(96.8% 0.007 247.896);
     --accent-foreground: oklch(20.8% 0.042 265.755);
     --destructive: oklch(57.7% 0.245 27.325); /* red-600 */
-    --success: oklch(50.8% 0.118 165.612); /* emerald-700 */
+    --success: oklch(43.7% 0.107 165.612); /* emerald-800：emerald-700 在 10% 底色的徽标里只有 4.45:1，差一点到 AA */
     --success-foreground: oklch(1 0 0);
     --warning: oklch(55.5% 0.163 48.998); /* amber-700 */
     --warning-foreground: oklch(1 0 0);
@@ -119,7 +119,7 @@
     --accent: oklch(0.269 0 0);
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.704 0.191 22.216);
-    --success: oklch(50.8% 0.118 165.612); /* 占位：深色主题未启用，与浅色同值 */
+    --success: oklch(43.7% 0.107 165.612); /* 占位：深色主题未启用，与浅色同值 */
     --success-foreground: oklch(1 0 0);
     --warning: oklch(55.5% 0.163 48.998);
     --warning-foreground: oklch(1 0 0);

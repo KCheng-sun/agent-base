@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { sendAlertWebhook, alertMetricSchema, webhookKindSchema, validateAlertThreshold } from "@agent-base/core";
 import { alert_events, alert_rules, agents } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
 
 export const alertRuleCreateSchema = z.object({
@@ -73,13 +74,19 @@ export function thresholdError(metric: string, threshold: number): string | null
   return validateAlertThreshold(parsed.data, threshold);
 }
 
-export async function listAlertRules(): Promise<AlertRuleView[]> {
-  const rows = await db
-    .select({ rule: alert_rules, agentName: agents.name })
-    .from(alert_rules)
-    .leftJoin(agents, eq(agents.id, alert_rules.agent_id))
-    .orderBy(desc(alert_rules.created_at));
-  return rows.map((r) => toView(r.rule, r.agentName));
+export function listAlertRules(paging: PagingInput = {}): Promise<Page<AlertRuleView>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({ rule: alert_rules, agentName: agents.name, _total: totalField() })
+        .from(alert_rules)
+        .leftJoin(agents, eq(agents.id, alert_rules.agent_id))
+        .orderBy(desc(alert_rules.created_at))
+        .limit(limit)
+        .offset(offset),
+    (r) => toView(r.rule, r.agentName),
+  );
 }
 
 async function insertRule(input: z.infer<typeof alertRuleCreateSchema>): Promise<RuleRow | null> {
@@ -142,25 +149,30 @@ export async function deleteAlertRule(id: string): Promise<boolean> {
   return deleted.length > 0;
 }
 
-export async function listAlertEvents(limit = 50): Promise<AlertEventView[]> {
-  const rows = await db
-    .select({ event: alert_events, ruleName: alert_rules.name, metric: alert_rules.metric })
-    .from(alert_events)
-    .innerJoin(alert_rules, eq(alert_rules.id, alert_events.rule_id))
-    .orderBy(desc(alert_events.fired_at))
-    .limit(limit);
-  return rows.map((r) => ({
-    id: r.event.id,
-    ruleId: r.event.rule_id,
-    ruleName: r.ruleName,
-    metric: r.metric,
-    metricValue: r.event.metric_value,
-    threshold: r.event.threshold,
-    windowMinutes: r.event.window_minutes,
-    notified: r.event.notified,
-    error: r.event.error,
-    firedAt: r.event.fired_at,
-  }));
+export function listAlertEvents(paging: PagingInput = {}): Promise<Page<AlertEventView>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({ event: alert_events, ruleName: alert_rules.name, metric: alert_rules.metric, _total: totalField() })
+        .from(alert_events)
+        .innerJoin(alert_rules, eq(alert_rules.id, alert_events.rule_id))
+        .orderBy(desc(alert_events.fired_at))
+        .limit(limit)
+        .offset(offset),
+    (r) => ({
+      id: r.event.id,
+      ruleId: r.event.rule_id,
+      ruleName: r.ruleName,
+      metric: r.metric,
+      metricValue: r.event.metric_value,
+      threshold: r.event.threshold,
+      windowMinutes: r.event.window_minutes,
+      notified: r.event.notified,
+      error: r.event.error,
+      firedAt: r.event.fired_at,
+    }),
+  );
 }
 
 /** 发送测试通知；失败返回服务端原因 */

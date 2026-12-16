@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listProviders } from "@/lib/server/model-providers";
 import { listAgents } from "@/lib/server/agents";
+import { ALL, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -27,16 +29,16 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       </div>
     );
   }
-  const [agents, providers] = await Promise.all([listAgents(), listProviders()]);
-  // 「会话记录」页的「继续对话」带 ?agent=&session= 过来：对应卡片直接打开那段对话
   const query = await searchParams;
+  // 「会话记录」页的「继续对话」带 ?agent=&session= 过来：对应卡片直接打开那段对话
+  const [agents, providers] = await Promise.all([listAgents(pagePaging(query)), listProviders(ALL)]);
   const openFor = typeof query.agent === "string" && typeof query.session === "string" && query.session ? { agentId: query.agent, sessionId: query.session } : null;
-  const canCreate = providers.length > 0;
+  const canCreate = providers.items.length > 0;
   return (
     <div className="grid gap-6">
       {/* 页头的主操作只在列表非空时出现；空列表时入口放在空状态里，避免同屏两个「新建智能体」 */}
-      <PageHeader title="智能体" description="创建草稿、发布版本，已发布的智能体可直接使用" actions={canCreate && agents.length > 0 ? <AgentCreateDialog providers={providers} /> : undefined} />
-      {agents.length === 0 ? (
+      <PageHeader title="智能体" description="创建草稿、发布版本，已发布的智能体可直接使用" actions={canCreate && agents.items.length > 0 ? <AgentCreateDialog providers={providers.items} /> : undefined} />
+      {agents.items.length === 0 ? (
         <Empty className="min-h-64">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -57,13 +59,13 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           </EmptyHeader>
           {canCreate ? (
             <EmptyContent>
-              <AgentCreateDialog providers={providers} />
+              <AgentCreateDialog providers={providers.items} />
             </EmptyContent>
           ) : null}
         </Empty>
       ) : (
         <ul aria-label="智能体列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {agents.map((a) => (
+          {agents.items.map((a) => (
             <li key={a.id}>
               <Card className="h-full">
                 <CardHeader>
@@ -86,6 +88,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           ))}
         </ul>
       )}
+      <Pager of={agents} href="/agents" query={query} />
     </div>
   );
 }

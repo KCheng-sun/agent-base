@@ -1,6 +1,7 @@
 import { asc, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { dataset_cases, datasets, evaluations, runs } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
 
 export const datasetCreateSchema = z.object({
@@ -41,48 +42,69 @@ export interface DatasetCaseView {
 }
 
 export interface DatasetDetail extends DatasetListItem {
-  cases: DatasetCaseView[];
+  cases: Page<DatasetCaseView>;
 }
 
-export async function listDatasets(): Promise<DatasetListItem[]> {
-  const rows = await db
-    .select({
-      id: datasets.id,
-      name: datasets.name,
-      description: datasets.description,
-      createdAt: datasets.created_at,
-      updatedAt: datasets.updated_at,
-      caseCount: count(dataset_cases.id),
-    })
-    .from(datasets)
-    .leftJoin(dataset_cases, eq(dataset_cases.dataset_id, datasets.id))
-    .groupBy(datasets.id)
-    .orderBy(desc(datasets.updated_at));
-  return rows.map((r) => ({ ...r, caseCount: r.caseCount }));
+export function listDatasets(paging: PagingInput = {}): Promise<Page<DatasetListItem>> {
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
+          id: datasets.id,
+          name: datasets.name,
+          description: datasets.description,
+          createdAt: datasets.created_at,
+          updatedAt: datasets.updated_at,
+          caseCount: count(dataset_cases.id),
+          _total: totalField(),
+        })
+        .from(datasets)
+        .leftJoin(dataset_cases, eq(dataset_cases.dataset_id, datasets.id))
+        .groupBy(datasets.id)
+        .orderBy(desc(datasets.updated_at))
+        .limit(limit)
+        .offset(offset),
+    (r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      caseCount: r.caseCount,
+    }),
+  );
 }
 
-export async function getDataset(id: string): Promise<DatasetDetail | undefined> {
+export async function getDataset(id: string, paging: PagingInput = {}): Promise<DatasetDetail | undefined> {
   const [row] = await db.select().from(datasets).where(eq(datasets.id, id));
   if (!row) return undefined;
-  const cases = await db
-    .select()
-    .from(dataset_cases)
-    .where(eq(dataset_cases.dataset_id, id))
-    .orderBy(asc(dataset_cases.created_at));
+  const cases = await paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({ row: dataset_cases, _total: totalField() })
+        .from(dataset_cases)
+        .where(eq(dataset_cases.dataset_id, id))
+        .orderBy(asc(dataset_cases.created_at))
+        .limit(limit)
+        .offset(offset),
+    (r) => r.row,
+  );
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    caseCount: cases.length,
+    caseCount: cases.total,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    cases: cases.map((c) => ({
+    cases: { ...cases, items: cases.items.map((c) => ({
       id: c.id,
       datasetId: c.dataset_id,
       input: c.input,
       expected: c.expected,
       createdAt: c.created_at,
-    })),
+    })) },
   };
 }
 

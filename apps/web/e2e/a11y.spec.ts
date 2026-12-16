@@ -1,12 +1,18 @@
 import AxeBuilder from "@axe-core/playwright";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { sql } from "drizzle-orm";
 import { expect, test, type Page } from "@playwright/test";
+import { createDb } from "@agent-base/db";
 import { resetDb } from "../tests/setup";
+import { loadDotEnv } from "./env";
 import { sseCompletion } from "./stub-chat";
 
 // 对应 openspec/changes/web-ui-redesign/specs/ui-quality-gates/spec.md
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"];
+
+loadDotEnv();
+const db = createDb(process.env.TEST_DATABASE_URL!);
 
 // 桩模型：openai-compatible /chat/completions 固定回复（SSE），用来造一条真实运行
 let stub: Server;
@@ -78,6 +84,14 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
     if (run.status === "succeeded" || run.status === "failed") break;
     await page.waitForTimeout(300);
   }
+  // 这里没有 worker：给这条运行直接落三步（思考 → 工具调用 → 结果）并标为成功，详情页才有流程图可查
+  await db.execute(sql`update runs set status = 'succeeded', finished_at = now() where id = ${runId}::uuid`);
+  await db.execute(
+    sql`insert into run_steps (run_id, seq, type, started_at, duration_ms, tokens, model, input, output)
+        values (${runId}::uuid, 1, 'model_call', now(), 100, '{"promptTokens": 10, "completionTokens": 5, "totalTokens": 15}'::jsonb, 'chat', null, '{"reasoning": "想一想", "toolCalls": [{"id": "t1", "name": "echo", "args": {"x": 1}}]}'::jsonb),
+              (${runId}::uuid, 2, 'tool_call', now(), 0, null, null, '{"name": "echo", "args": {"x": 1}, "callId": "t1"}'::jsonb, null),
+              (${runId}::uuid, 3, 'tool_result', now(), 5, null, null, '{"name": "echo", "args": {"x": 1}, "callId": "t1"}'::jsonb, '{"ok": true}')`,
+  );
   expect((await request.post("/api/skills", { data: { name: "问候", body: "友好地打招呼。" } })).ok()).toBe(true);
   expect(
     (
@@ -104,4 +118,28 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
       await expectAccessible(page, path);
     });
   }
+
+  // 运行详情：流程图 / 列表两种视图与节点抽屉都要过无障碍检查；只用键盘能打开抽屉，Esc 关闭后焦点回到节点
+  await page.goto(`/runs/${runId}`);
+  const graph = page.getByRole("region", { name: "运行流程图" });
+  await expect(graph.locator("[data-node-kind]").first()).toBeVisible({ timeout: 60_000 });
+  await expectAccessible(page, `/runs/{id} 流程图`);
+  const node = graph.locator("button[data-node-button]").first();
+  await node.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expectAccessible(page, "/runs/{id} 节点抽屉");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(node).toBeFocused();
+  // 点抽屉外的遮罩同样关闭并回焦
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toHaveCount(0);
+  await expect(node).toBeFocused();
+  await page.getByRole("button", { name: "列表" }).click();
+  await expect(page.getByRole("button", { name: "列表" })).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page, "/runs/{id} 列表视图");
 });

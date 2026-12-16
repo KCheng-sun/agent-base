@@ -44,6 +44,14 @@ export function post(body: unknown, cookie: string | null = null): Request {
   });
 }
 
+export function patch(body: unknown, cookie: string | null = null): Request {
+  return new Request("http://localhost/api", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
 export function cookieOf(res: Response, name = "agent_session"): string | null {
   const set = res.headers.get("set-cookie");
   if (!set) return null;

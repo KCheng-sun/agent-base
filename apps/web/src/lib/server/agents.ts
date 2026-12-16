@@ -23,6 +23,7 @@ import {
 } from "@agent-base/db/schema";
 import { cipher } from "./cipher";
 import { db } from "./db";
+import { normalizePaging, paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 
 export type AgentCreate = z.input<typeof agentCreateSchema>;
 export type AgentUpdate = z.input<typeof agentUpdateSchema>;
@@ -82,9 +83,14 @@ const toView = async (row: AgentRow): Promise<AgentView> => ({
   updatedAt: row.updated_at,
 });
 
-export async function listAgents(): Promise<AgentView[]> {
-  const rows = await db.select().from(agents).where(isNull(agents.deleted_at)).orderBy(agents.name);
-  return Promise.all(rows.map(toView));
+export async function listAgents(paging: PagingInput = {}): Promise<Page<AgentView>> {
+  const page = await paginate(
+    paging,
+    (limit, offset) =>
+      db.select({ row: agents, _total: totalField() }).from(agents).where(isNull(agents.deleted_at)).orderBy(agents.name).limit(limit).offset(offset),
+    (r) => r.row,
+  );
+  return { ...page, items: await Promise.all(page.items.map(toView)) };
 }
 
 export async function getAgent(id: string): Promise<AgentView | undefined> {
@@ -464,21 +470,27 @@ export async function publishAgent(agentId: string, userId?: string): Promise<Ve
   }
 }
 
-export async function listVersions(agentId: string): Promise<VersionView[]> {
+export async function listVersions(agentId: string, paging: PagingInput = {}): Promise<Page<VersionView>> {
   const agent = await getAgent(agentId);
-  if (!agent) return [];
-  const rows = await db
-    .select()
-    .from(agent_versions)
-    .where(eq(agent_versions.agent_id, agentId))
-    .orderBy(agent_versions.version);
-  return rows.map((row) => ({
-    id: row.id,
-    version: row.version,
-    isProduction: row.id === agent.productionVersionId,
-    createdAt: row.created_at,
-    config: row.config as AgentVersionConfig,
-  }));
+  if (!agent) return { items: [], total: 0, ...normalizePaging(paging) };
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({ row: agent_versions, _total: totalField() })
+        .from(agent_versions)
+        .where(eq(agent_versions.agent_id, agentId))
+        .orderBy(agent_versions.version)
+        .limit(limit)
+        .offset(offset),
+    (row) => ({
+      id: row.row.id,
+      version: row.row.version,
+      isProduction: row.row.id === agent.productionVersionId,
+      createdAt: row.row.created_at,
+      config: row.row.config as AgentVersionConfig,
+    }),
+  );
 }
 
 /** 回滚：仅切生产指针，不产生新版本。 */

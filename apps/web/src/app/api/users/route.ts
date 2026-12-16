@@ -1,8 +1,10 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@agent-base/db/schema";
+import { paginate, totalField } from "@agent-base/db";
 import { createUser, isResponse, requireAdmin, toSafeUser } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
+import { listResponse } from "@/lib/server/paging";
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -14,8 +16,9 @@ const createUserSchema = z.object({
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (isResponse(admin)) return admin;
-  const rows = await db.select().from(users).orderBy(desc(users.created_at));
-  return Response.json({ users: rows.map(toSafeUser) });
+  return listResponse(req, "users", (paging) =>
+    paginate(paging, (limit, offset) => db.select({ row: users, _total: totalField() }).from(users).orderBy(desc(users.created_at)).limit(limit).offset(offset), (r) => toSafeUser(r.row)),
+  );
 }
 
 export async function POST(req: Request) {

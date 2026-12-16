@@ -1,11 +1,12 @@
 import { providerCreateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
-import { createProvider, listProviders } from "@/lib/server/model-providers";
+import { createProvider, listProviders, providerNameExists } from "@/lib/server/model-providers";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (isResponse(admin)) return admin;
-  return Response.json({ providers: await listProviders() });
+  return listResponse(req, "providers", listProviders);
 }
 
 export async function POST(req: Request) {
@@ -18,7 +19,6 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const existing = (await listProviders()).find((p) => p.name === parsed.data.name);
-  if (existing) return Response.json({ error: "名称已存在", fields: [{ path: "name", message: "已存在同名供应商" }] }, { status: 409 });
+  if (await providerNameExists(parsed.data.name)) return Response.json({ error: "名称已存在", fields: [{ path: "name", message: "已存在同名供应商" }] }, { status: 409 });
   return Response.json({ provider: await createProvider(parsed.data) });
 }

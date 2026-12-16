@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { StepRecord } from "@agent-base/core";
 import { agents, conversations, run_steps, runs } from "@agent-base/db/schema";
+import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
 import type { PendingApprovalView, RunStepItem } from "./runs";
 
@@ -30,7 +31,7 @@ export interface SessionRun {
 
 export interface SessionDetail {
   session: Omit<SessionListItem, "runCount"> & { summary: string | null; summarizedRounds: number };
-  runs: SessionRun[];
+  runs: Page<SessionRun>;
 }
 
 /** 会话标题：首条消息压成单行后的前 40 字（与迁移回填口径一致）。 */
@@ -57,7 +58,7 @@ export async function touchSession(input: { sessionId: string; agentId: string; 
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
 /** 未删除会话，按最近活跃倒序；agentId / 关键词（标题或该会话任一条消息）可选。 */
-export async function listSessions(filter: { agentId?: string; q?: string } = {}): Promise<SessionListItem[]> {
+export async function listSessions(filter: { agentId?: string; q?: string } = {}, paging: PagingInput = {}): Promise<Page<SessionListItem>> {
   const q = filter.q?.trim();
   const where = and(
     isNull(conversations.deleted_at),
@@ -70,26 +71,33 @@ export async function listSessions(filter: { agentId?: string; q?: string } = {}
         )
       : undefined,
   );
-  const rows = await db
-    .select({
-      id: conversations.id,
-      agentId: conversations.agent_id,
-      agentName: agents.name,
-      title: conversations.title,
-      mode: conversations.mode,
-      createdAt: conversations.created_at,
-      updatedAt: conversations.updated_at,
-      runCount: sql<number>`(select count(*) from runs r where r.session_id = ${conversations.id})`,
-    })
-    .from(conversations)
-    .innerJoin(agents, eq(agents.id, conversations.agent_id))
-    .where(where ?? sql`true`)
-    .orderBy(desc(conversations.updated_at));
-  return rows.map((r) => ({ ...r, runCount: Number(r.runCount) }));
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
+          id: conversations.id,
+          agentId: conversations.agent_id,
+          agentName: agents.name,
+          title: conversations.title,
+          mode: conversations.mode,
+          createdAt: conversations.created_at,
+          updatedAt: conversations.updated_at,
+          runCount: sql<number>`(select count(*) from runs r where r.session_id = ${conversations.id})`,
+          _total: totalField(),
+        })
+        .from(conversations)
+        .innerJoin(agents, eq(agents.id, conversations.agent_id))
+        .where(where ?? sql`true`)
+        .orderBy(desc(conversations.updated_at))
+        .limit(limit)
+        .offset(offset),
+    ({ _total, ...r }) => ({ ...r, runCount: Number(r.runCount) }),
+  );
 }
 
 /** 会话详情：元数据 + 全部运行（按时间正序）及步骤；软删除的会话仍可读。 */
-export async function getSession(id: string): Promise<SessionDetail | null> {
+export async function getSession(id: string, paging: PagingInput = {}): Promise<SessionDetail | null> {
   const [c] = await db
     .select({
       id: conversations.id,
@@ -106,22 +114,31 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     .innerJoin(agents, eq(agents.id, conversations.agent_id))
     .where(eq(conversations.id, id));
   if (!c) return null;
-  const runRows = await db
-    .select({
-      id: runs.id,
-      status: runs.status,
-      mode: runs.mode,
-      input: runs.input,
-      finalOutput: runs.final_output,
-      failureReason: runs.failure_reason,
-      createdAt: runs.created_at,
-      finishedAt: runs.finished_at,
-      pendingApproval: runs.pending_approval,
-    })
-    .from(runs)
-    .where(eq(runs.session_id, id))
-    .orderBy(asc(runs.created_at));
-  if (runRows.length === 0) return { session: c, runs: [] };
+  const page: Page<Omit<SessionRun, "steps">> = await paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
+          id: runs.id,
+          status: runs.status,
+          mode: runs.mode,
+          input: runs.input,
+          finalOutput: runs.final_output,
+          failureReason: runs.failure_reason,
+          createdAt: runs.created_at,
+          finishedAt: runs.finished_at,
+          pendingApproval: runs.pending_approval,
+          _total: totalField(),
+        })
+        .from(runs)
+        .where(eq(runs.session_id, id))
+        .orderBy(asc(runs.created_at))
+        .limit(limit)
+        .offset(offset),
+    ({ _total, ...r }) => ({ ...r, pendingApproval: (r.pendingApproval ?? null) as PendingApprovalView | null }),
+  );
+  const runRows = page.items;
+  if (runRows.length === 0) return { session: c, runs: { ...page, items: [] } };
   // 步骤一次取齐再按运行分组，避免逐条运行查库
   const stepRows = await db
     .select()
@@ -130,7 +147,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     .orderBy(asc(run_steps.seq));
   return {
     session: c,
-    runs: runRows.map((r) => ({
+    runs: { ...page, items: runRows.map((r) => ({
       ...r,
       pendingApproval: (r.pendingApproval ?? null) as PendingApprovalView | null,
       steps: stepRows
@@ -147,6 +164,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
           error: s.error,
         })),
     })),
+    },
   };
 }
 

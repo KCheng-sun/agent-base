@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-or
 import { ReplayStepError, replayMessagesBeforeStep, type AgentVersionConfig, type Message, type StepRecord } from "@agent-base/core";
 import type { ChatTarget } from "@/lib/chat-model";
 import { db } from "./db";
-import { computeRunMetrics } from "@agent-base/db";
+import { computeRunMetrics, paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { agents, conversations, evaluation_scores, evaluations, run_steps, runs } from "@agent-base/db/schema";
 import { resolveRunTarget } from "./invocation";
 import { touchSession } from "./sessions";
@@ -38,6 +38,8 @@ export interface RunFilter {
   status?: string;
   mode?: string;
   sessionId?: string;
+  parentRunId?: string;
+  forkedFromRunId?: string;
   from?: Date;
   to?: Date;
 }
@@ -47,6 +49,8 @@ const conditions = (filter: RunFilter): SQL | undefined => {
   if (filter.mode) list.push(eq(runs.mode, filter.mode));
   if (filter.agentId) list.push(eq(runs.agent_id, filter.agentId));
   if (filter.sessionId) list.push(eq(runs.session_id, filter.sessionId));
+  if (filter.parentRunId) list.push(eq(runs.parent_run_id, filter.parentRunId));
+  if (filter.forkedFromRunId) list.push(eq(runs.forked_from_run_id, filter.forkedFromRunId));
   if (filter.status) list.push(eq(runs.status, filter.status));
   if (filter.from) list.push(gte(runs.created_at, filter.from));
   if (filter.to) list.push(lte(runs.created_at, filter.to));
@@ -68,39 +72,50 @@ async function computeMetrics(filter: RunFilter): Promise<RunMetrics> {
   };
 }
 
-export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]; metrics: RunMetrics; summary: string | null; summarizedRounds: number }> {
-  const where = conditions(filter);
-  const rows = await db
-    .select({
-      id: runs.id,
-      agentId: runs.agent_id,
-      agentName: agents.name,
-      mode: runs.mode,
-      status: runs.status,
-      input: runs.input,
-      finalOutput: runs.final_output,
-      failureReason: runs.failure_reason,
-      tokenUsage: runs.token_usage,
-      executionMs: runs.execution_ms,
-      parentRunId: runs.parent_run_id,
-      forkedFromRunId: runs.forked_from_run_id,
-      createdAt: runs.created_at,
-      finishedAt: runs.finished_at,
-      stepCount: sql<number>`(select count(*) from run_steps s where s.run_id = ${runs.id})`,
-    })
-    .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agent_id))
-    .where(where ?? sql`true`)
-    .orderBy(desc(runs.created_at));
-  const metrics = await computeMetrics(filter);
+export async function listRuns(
+  filter: RunFilter,
+  paging: PagingInput = {},
+): Promise<Page<RunListItem> & { metrics: RunMetrics; summary: string | null; summarizedRounds: number }> {
+  const [page, metrics] = await Promise.all([queryRuns(filter, paging), computeMetrics(filter)]);
   // 对话弹窗还原会话时顺带摘要（session-summary spec「摘要可见」）；其它列表查询不查会话表
   const [conv] = filter.sessionId
     ? await db.select({ summary: conversations.summary, summarizedRounds: conversations.summarized_rounds }).from(conversations).where(eq(conversations.id, filter.sessionId)).limit(1)
     : [];
-  return {
-    summary: conv?.summary ?? null,
-    summarizedRounds: conv?.summarizedRounds ?? 0,
-    runs: rows.map((r) => ({
+  return { ...page, metrics, summary: conv?.summary ?? null, summarizedRounds: conv?.summarizedRounds ?? 0 };
+}
+
+/** 运行列表查询（含父运行 / 派生来源筛选），不附带指标。 */
+export async function queryRuns(filter: RunFilter, paging: PagingInput = {}): Promise<Page<RunListItem>> {
+  const where = conditions(filter);
+  return paginate(
+    paging,
+    (limit, offset) =>
+      db
+        .select({
+          id: runs.id,
+          agentId: runs.agent_id,
+          agentName: agents.name,
+          mode: runs.mode,
+          status: runs.status,
+          input: runs.input,
+          finalOutput: runs.final_output,
+          failureReason: runs.failure_reason,
+          tokenUsage: runs.token_usage,
+          executionMs: runs.execution_ms,
+          parentRunId: runs.parent_run_id,
+          forkedFromRunId: runs.forked_from_run_id,
+          createdAt: runs.created_at,
+          finishedAt: runs.finished_at,
+          stepCount: sql<number>`(select count(*) from run_steps s where s.run_id = ${runs.id})`,
+          _total: totalField(),
+        })
+        .from(runs)
+        .innerJoin(agents, eq(agents.id, runs.agent_id))
+        .where(where ?? sql`true`)
+        .orderBy(desc(runs.created_at))
+        .limit(limit)
+        .offset(offset),
+    (r) => ({
       id: r.id,
       agentId: r.agentId,
       agentName: r.agentName,
@@ -116,9 +131,8 @@ export async function listRuns(filter: RunFilter): Promise<{ runs: RunListItem[]
       forkedFromRunId: r.forkedFromRunId,
       createdAt: r.createdAt,
       finishedAt: r.finishedAt,
-    })),
-    metrics,
-  };
+    }),
+  );
 }
 
 export interface RunStepItem {
@@ -151,15 +165,22 @@ export interface RunLinkView {
   status: string;
 }
 
+/** 运行详情里嵌入的子运行 / 派生运行只带第一页，全部走运行列表筛选。 */
+export const EMBEDDED_PAGE_SIZE = 20;
+
+function linkPage(rows: Array<RunLinkView & { _total: number }>): Page<RunLinkView> {
+  return { items: rows.map(({ _total, ...r }) => r), total: rows[0]?._total ?? 0, page: 1, pageSize: EMBEDDED_PAGE_SIZE };
+}
+
 export interface RunDetail {
   run: RunListItem & {
     tokens: number | null;
     pendingApproval: PendingApprovalView | null;
     evaluationScore: RunEvaluationScoreView | null;
-    childRuns: RunLinkView[];
+    childRuns: Page<RunLinkView>;
     forkedFromRunId: string | null;
     forkedAtSeq: number | null;
-    forkedRuns: RunLinkView[];
+    forkedRuns: Page<RunLinkView>;
   };
   steps: RunStepItem[];
 }
@@ -203,17 +224,19 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
       .limit(1)
       .then((rs) => rs[0] ?? null),
     db
-      .select({ id: runs.id, agentName: agents.name, status: runs.status })
+      .select({ id: runs.id, agentName: agents.name, status: runs.status, _total: totalField() })
       .from(runs)
       .innerJoin(agents, eq(agents.id, runs.agent_id))
       .where(eq(runs.parent_run_id, runId))
-      .orderBy(asc(runs.created_at)),
+      .orderBy(asc(runs.created_at))
+      .limit(EMBEDDED_PAGE_SIZE),
     db
-      .select({ id: runs.id, agentName: agents.name, status: runs.status })
+      .select({ id: runs.id, agentName: agents.name, status: runs.status, _total: totalField() })
       .from(runs)
       .innerJoin(agents, eq(agents.id, runs.agent_id))
       .where(eq(runs.forked_from_run_id, runId))
-      .orderBy(asc(runs.created_at)),
+      .orderBy(asc(runs.created_at))
+      .limit(EMBEDDED_PAGE_SIZE),
   ]);
   const listed: RunDetail["run"] = {
     id: row.id,
@@ -232,10 +255,10 @@ export async function getRun(runId: string): Promise<RunDetail | null> {
     finishedAt: row.finishedAt,
     pendingApproval: (row.pendingApproval ?? null) as PendingApprovalView | null,
     evaluationScore: scoreRow,
-    childRuns: childRows,
+    childRuns: linkPage(childRows),
     forkedFromRunId: row.forkedFromRunId,
     forkedAtSeq: row.forkedAtSeq,
-    forkedRuns: forkedRows,
+    forkedRuns: linkPage(forkedRows),
   };
   const stepRows = await db.select().from(run_steps).where(eq(run_steps.run_id, runId)).orderBy(asc(run_steps.seq));
   return {

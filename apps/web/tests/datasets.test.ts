@@ -52,11 +52,11 @@ describe("用例集", () => {
     expect(c1.expected).toBe("7 天无理由");
 
     const list = await listDatasets();
-    expect(list.map((d) => [d.name, d.caseCount])).toEqual([["退款政策", 2]]);
+    expect(list.items.map((d) => [d.name, d.caseCount])).toEqual([["退款政策", 2]]);
 
     const detail = await getDataset(ds.id);
-    expect(detail?.cases.map((c) => c.input)).toEqual(["帮我查询今天的订单退款政策", "退货要多久到账"]);
-    expect(detail?.cases[1]?.expected).toBeNull();
+    expect(detail?.cases.items.map((c) => c.input)).toEqual(["帮我查询今天的订单退款政策", "退货要多久到账"]);
+    expect(detail?.cases.items[1]?.expected).toBeNull();
   });
 
   it("删除被评测引用的用例集返回 409 并列出引用者", async () => {
@@ -70,7 +70,7 @@ describe("用例集", () => {
     const res = await deleteDataset(ds.id);
     expect(res).toEqual({ ok: false, evaluations: [{ id: expect.any(String), name: "e-ref" }] });
     expect(c.id).toBeDefined();
-    expect((await listDatasets()).map((d) => d.id)).toContain(ds.id);
+    expect((await listDatasets()).items.map((d) => d.id)).toContain(ds.id);
   });
 
   it("生产运行可一键转为用例集用例，删除被引用用例集路由返回 409", async () => {
@@ -81,7 +81,7 @@ describe("用例集", () => {
     const body = await res.json();
     expect(body.case.input).toBe("帮我查询今天的订单状态");
     const detail = await getDataset(ds.id);
-    expect(detail?.cases).toHaveLength(1);
+    expect(detail?.cases.items).toHaveLength(1);
 
     const agentRow = (await db.execute(sql`select id from agents limit 1`)).rows[0] as { id: string };
     await db.execute(

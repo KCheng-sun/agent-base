@@ -10,6 +10,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { listSkills } from "@/lib/server/skills";
+import { pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { SkillCreateDialog } from "./skill-create-dialog";
 import { SkillImportDialog } from "./skill-import-dialog";
 
@@ -17,7 +19,7 @@ export const metadata: Metadata = { title: "Skill 库 · Agent Base" };
 
 export const dynamic = "force-dynamic";
 
-export default async function SkillsPage() {
+export default async function SkillsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -27,7 +29,8 @@ export default async function SkillsPage() {
       </div>
     );
   }
-  const skills = await listSkills();
+  const query = await searchParams;
+  const skills = await listSkills(pagePaging(query));
   const actions = (
     <>
       <SkillImportDialog />
@@ -37,8 +40,8 @@ export default async function SkillsPage() {
   return (
     <div className="grid min-w-0 gap-6">
       {/* 空列表时入口只在空状态里，避免同屏两个「新建 Skill」 */}
-      <PageHeader title="Skill 库" description="管理可供智能体使用的 Skill；被智能体草稿引用的 Skill 不能删除" actions={skills.length > 0 ? actions : undefined} />
-      {skills.length === 0 ? (
+      <PageHeader title="Skill 库" description="管理可供智能体使用的 Skill；被智能体草稿引用的 Skill 不能删除" actions={skills.items.length > 0 ? actions : undefined} />
+      {skills.items.length === 0 ? (
         <Empty className="min-h-64">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -60,7 +63,7 @@ export default async function SkillsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {skills.map((s) => (
+              {skills.items.map((s) => (
                 <TableRow key={s.id}>
                   <TableCell className="font-medium">{s.name}</TableCell>
                   <TableCell className="text-muted-foreground">{s.attachments.length > 0 ? `${s.attachments.length} 个附件` : "—"}</TableCell>
@@ -81,6 +84,7 @@ export default async function SkillsPage() {
               ))}
             </TableBody>
           </Table>
+          <Pager of={skills} href="/skills" query={query} className="border-t" />
         </Card>
       )}
     </div>

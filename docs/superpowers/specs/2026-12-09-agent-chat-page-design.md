@@ -140,7 +140,7 @@ apps/web/src/lib/
 - `model_call` → 「思考」：`{model} · {durationMs}ms · {tokens.totalTokens} tokens`；展开显示模型的文字内容和它发起的工具调用；`content` 为空时只列工具调用。
 - `tool_call` → 「调用工具 {name}」：展开显示参数。紧邻的下一条若是同名同参的 `tool_call`，合并为一条并标注「敏感 · 已批准」；合并后那条的耗时与输出取随后的 `tool_result`。
 - `tool_result` → 「工具返回」：展开显示输出。它已并入前面的工具项时不单列。
-- `final` 不单列，就是回答本身。
+- `final` 单列为「最终回答」：最后一轮的思考与回答分开（思考节点只留推理与工具调用，正文清空；回答自身是一个绿色节点，连线标「给出回答」，不带「从此处重跑」）。运行记录的流程图 / 列表视图与此同口径（core 的 `buildProcessTree`）。
 - 闸门那一条之后没有同名 `tool_call`：运行是 `waiting_approval` → 「等待批准」；`failed` 且原因 `approval_rejected` → 「已拒绝」。
 - 步骤带 `error` 的显示错误。
 - 面板里的长文本限制高度（`max-h-64` 内滚动）。

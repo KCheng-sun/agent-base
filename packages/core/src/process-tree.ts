@@ -40,7 +40,16 @@ export interface ToolNode {
   attempt: number;
 }
 
-export type ProcessNode = ModelNode | ToolNode;
+/** 回答本身（final 步骤）：与最后一轮思考分开成节点。 */
+export interface FinalNode {
+  kind: "final";
+  seq: number;
+  content: string;
+  durationMs: number;
+  error: string | null;
+}
+
+export type ProcessNode = ModelNode | ToolNode | FinalNode;
 
 export interface ProcessTreeOptions {
   runStatus?: string;
@@ -60,8 +69,14 @@ const sameArgs = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * - 敏感工具：审批闸门之后紧跟一条同名同参的调用 = 批准后的实际执行 → 合并并标 approved
  * - 模型：连续带 error 的 model_call 与紧随其后的 model_call 归并为一个节点（attempts / errors / switchedFallback）
  * - 工具：带 seq / callId / error / childRunId / attempt；缺 callId 的旧步骤按顺序回退配对
- * - final 就是回答本身，不单列
+ * - final 是回答本身：单列为「最终回答」节点，并把紧随其前那轮思考的正文清空（思考与回答分开）
  */
+
+const finalText = (output: unknown): string => {
+  if (typeof output === "string") return output;
+  const content = (output as { content?: unknown } | null | undefined)?.content;
+  return typeof content === "string" ? content : output == null ? "" : JSON.stringify(output);
+};
 export function buildProcessTree(steps: ReadonlyArray<TreeStep>, options: ProcessTreeOptions = {}): ProcessNode[] {
   const nodes: ProcessNode[] = [];
   let lastToolCalls: Array<{ id?: string }> = [];
@@ -159,6 +174,10 @@ export function buildProcessTree(steps: ReadonlyArray<TreeStep>, options: Proces
         });
       }
       legacyCursor += 1;
+    } else if (s.type === "final") {
+      const prev = nodes[nodes.length - 1];
+      if (prev?.kind === "model") prev.content = "";
+      nodes.push({ kind: "final", seq: s.seq, content: finalText(s.output), durationMs: s.durationMs, error: s.error });
     }
   }
   // 没有后续同名调用的闸门：等待批准，或已被拒绝

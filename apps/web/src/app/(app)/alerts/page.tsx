@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { BellRing } from "lucide-react";
 import { listAlertEvents, listAlertRules } from "@/lib/server/alerts";
+import { ALL, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { listAgents } from "@/lib/server/agents";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
@@ -32,7 +34,7 @@ function formatValue(metric: string, v: number): string {
   return Number(v.toFixed(4)).toString();
 }
 
-export default async function AlertsPage() {
+export default async function AlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
   if (!user) {
     return (
@@ -43,8 +45,10 @@ export default async function AlertsPage() {
     );
   }
 
-  const [rules, events, agents] = await Promise.all([listAlertRules(), listAlertEvents(), listAgents()]);
-  const agentOptions = agents.map((a) => ({ id: a.id, name: a.name }));
+  const query = await searchParams;
+  // 规则走 ?page=，事件走 ?events=
+  const [rules, events, agents] = await Promise.all([listAlertRules(pagePaging(query)), listAlertEvents(pagePaging({ page: query.events })), listAgents(ALL)]);
+  const agentOptions = agents.items.map((a) => ({ id: a.id, name: a.name }));
   const createTrigger = <AlertRuleDialog agents={agentOptions} />;
 
   return (
@@ -54,9 +58,9 @@ export default async function AlertsPage() {
       <section className="grid min-w-0 gap-4">
         <div className="flex items-center justify-between gap-4">
           <SectionTitle>告警规则</SectionTitle>
-          {rules.length > 0 ? createTrigger : null}
+          {rules.items.length > 0 ? createTrigger : null}
         </div>
-        {rules.length === 0 ? (
+        {rules.items.length === 0 ? (
           <Empty className="min-h-52">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -82,7 +86,7 @@ export default async function AlertsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rules.map((r) => (
+                {rules.items.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">{r.name}</TableCell>
                     <TableCell>{r.agentName ?? "全平台"}</TableCell>
@@ -126,6 +130,7 @@ export default async function AlertsPage() {
                 ))}
               </TableBody>
             </Table>
+          <Pager of={rules} href="/alerts" query={query} className="border-t" />
           </Card>
         )}
       </section>
@@ -144,14 +149,14 @@ export default async function AlertsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {events.length === 0 ? (
+              {events.items.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                     暂无触发记录
                   </TableCell>
                 </TableRow>
               ) : (
-                events.map((e) => (
+                events.items.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{e.firedAt.toLocaleString()}</TableCell>
                     <TableCell className="font-medium">{e.ruleName}</TableCell>
@@ -173,6 +178,7 @@ export default async function AlertsPage() {
               )}
             </TableBody>
           </Table>
+          <Pager of={events} href="/alerts" query={query} param="events" className="border-t" />
         </Card>
       </section>
     </div>

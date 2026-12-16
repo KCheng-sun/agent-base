@@ -1,4 +1,5 @@
 import { isResponse, requireUser } from "@/lib/server/auth";
+import { pagePaging, paginationOf } from "@/lib/server/paging";
 import {
   evaluationUpdateSchema,
   getEvaluationReport,
@@ -13,9 +14,11 @@ export async function GET(req: Request, ctx: Ctx) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
   const { id } = await ctx.params;
-  const report = await getEvaluationReport(id);
+  // 离线报告的用例表 / 在线报告的最近评分分页（?page=）；汇总仍按全部评分行
+  const report = await getEvaluationReport(id, pagePaging(Object.fromEntries(new URL(req.url).searchParams)));
   if (!report) return Response.json({ error: "评测不存在" }, { status: 404 });
-  return Response.json({ report });
+  const list = report.evaluation.kind === "offline" ? report.cases : report.recentScores;
+  return Response.json({ report, pagination: paginationOf(list) });
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
@@ -39,5 +42,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   const item = await updateEvaluation(id, parsed.data);
   if (!item) return Response.json({ error: "评测不存在" }, { status: 404 });
-  return Response.json({ evaluation: item });
+  if ("error" in item) return Response.json({ error: item.error }, { status: 409 });
+  return Response.json({ evaluation: item.evaluation });
 }

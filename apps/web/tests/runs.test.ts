@@ -72,7 +72,7 @@ describe("运行列表", () => {
       await seedRun({ agentId, mode: "playground", status: "failed", failureReason: "timeout", tokens: 50, steps: 1, executionMs: 5000 });
     }
 
-    const { runs, metrics } = await listRuns({});
+    const { items: runs, metrics } = await listRuns({});
     expect(runs).toHaveLength(15);
     expect(metrics.successRate).toBe(1);
     expect(metrics.avgSteps).toBe(3);
@@ -103,12 +103,12 @@ describe("运行列表", () => {
     await seedRun({ agentId: agentA, mode: "playground", status: "failed", failureReason: "model_error" });
     await seedRun({ agentId: agentB, mode: "api", status: "failed", failureReason: "timeout", createdAt: old });
 
-    expect((await listRuns({ status: "failed" })).runs.every((r) => r.status === "failed")).toBe(true);
-    expect((await listRuns({ status: "failed" })).runs).toHaveLength(2);
-    expect((await listRuns({ mode: "api" })).runs).toHaveLength(2);
-    expect((await listRuns({ agentId: agentA })).runs).toHaveLength(2);
+    expect((await listRuns({ status: "failed" })).items.every((r) => r.status === "failed")).toBe(true);
+    expect((await listRuns({ status: "failed" })).items).toHaveLength(2);
+    expect((await listRuns({ mode: "api" })).items).toHaveLength(2);
+    expect((await listRuns({ agentId: agentA })).items).toHaveLength(2);
     const last7d = await listRuns({ from: new Date(Date.now() - 7 * 24 * 3600 * 1000) });
-    expect(last7d.runs).toHaveLength(2);
+    expect(last7d.items).toHaveLength(2);
     // 时间过滤同样作用于指标（B 的 40 天前失败运行不计入）
     expect(last7d.metrics.successRate).toBe(1);
     // agentId 过滤作用于指标
@@ -121,7 +121,7 @@ describe("运行列表", () => {
     await seedRun({ agentId, mode: "chat", sessionId: "s1" });
     await seedRun({ agentId, mode: "chat", sessionId: "s2" });
 
-    expect((await listRuns({ sessionId: "s1" })).runs).toHaveLength(2);
+    expect((await listRuns({ sessionId: "s1" })).items).toHaveLength(2);
     const cookie = mustCookie(await loginRoute(post({ email: "admin@example.com", password: "admin-password" })));
     const res = await listRunsRoute(get(`/api/runs?agentId=${agentId}&sessionId=s2&mode=chat`, cookie));
     expect(((await res.json()) as { runs: unknown[] }).runs).toHaveLength(1);

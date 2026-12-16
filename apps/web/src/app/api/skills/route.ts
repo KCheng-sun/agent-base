@@ -1,11 +1,12 @@
 import { skillCreateSchema } from "@agent-base/core";
 import { isResponse, requireUser } from "@/lib/server/auth";
 import { createSkill, listSkills } from "@/lib/server/skills";
+import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
   const user = await requireUser(req);
   if (isResponse(user)) return user;
-  return Response.json({ skills: await listSkills() });
+  return listResponse(req, "skills", listSkills);
 }
 
 export async function POST(req: Request) {

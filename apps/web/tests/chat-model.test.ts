@@ -32,7 +32,7 @@ const result = (seq: number) =>
 describe("processItems：步骤归并为过程项", () => {
   const thinking = step(1, "model_call", { model: "chat", durationMs: 1200, tokens: { totalTokens: 50 }, output: { content: "", toolCalls: [{ id: "c1", name: "refund_api", args: { amount: 200 } }] } });
 
-  it("普通工具：call + result 归一条，耗时与输出取 result；思考项带模型 / 耗时 / token；final 不单列", () => {
+  it("普通工具：call + result 归一条，耗时与输出取 result；思考项带模型 / 耗时 / token；final 单列为「最终回答」", () => {
     const items = processItems(
       [
         thinking,
@@ -44,7 +44,7 @@ describe("processItems：步骤归并为过程项", () => {
       { status: "succeeded", failureReason: null },
     );
 
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(4);
     expect(items[0]).toMatchObject({
       kind: "model",
       title: "思考",
@@ -64,7 +64,8 @@ describe("processItems：步骤归并为过程项", () => {
       approval: "none",
       note: null,
     });
-    expect(items[2]).toMatchObject({ kind: "model", content: "退款已完成。", toolCalls: [] });
+    expect(items[2]).toMatchObject({ kind: "model", content: "", toolCalls: [] });
+    expect(items[3]).toEqual({ kind: "final", seq: 5, title: "最终回答", content: "退款已完成。", note: null, error: null });
   });
 
   it("敏感工具已批准：闸门 + 执行 + 返回合并为一条，标注「敏感 · 已批准」", () => {

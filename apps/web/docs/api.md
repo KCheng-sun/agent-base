@@ -145,3 +145,4 @@ print(run["final_output"] or run["failure_reason"])
 - **409**：智能体还没发布，先在页面上「发布」。
 - **一直 `waiting_approval`**：智能体挂了敏感工具，需要在「运行记录」里批准或拒绝。
 - **超时**：单次运行受智能体策略限制（步数、总时长、工具时长），超时以 `failed` 结束，`failure_reason` 有原因。
+- **用控制台的管理接口 `/api/*` 拉列表只有 20 条**：管理接口的列表都是服务端分页（`page` / `pageSize`，`pageSize` 上限 100），响应里有 `pagination` 块；`/v1` 没有列表接口，不受影响。

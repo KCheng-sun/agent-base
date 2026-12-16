@@ -205,7 +205,7 @@ export function EvaluationCreateForm({
             type="number"
             min="0.01"
             max="1"
-            step="0.05"
+            step="0.01"
             value={sampleRate}
             onChange={(e) => setSampleRate(e.target.value)}
             required

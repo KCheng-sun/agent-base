@@ -68,7 +68,7 @@ describe("会话元数据：对话发起时 upsert", () => {
     await publishAgent(agent.id);
     const res = await chat(agent.id, "  帮我查询今天的订单退款政策，\n顺便说一下时效。", "s-new");
     expect(res.status).toBe(201);
-    const [s] = await listSessions({ agentId: agent.id });
+    const [s] = (await listSessions({ agentId: agent.id })).items;
     expect(s).toMatchObject({ id: "s-new", agentId: agent.id, agentName: "客服", mode: "chat", runCount: 1 });
     expect(s!.title).toBe("帮我查询今天的订单退款政策， 顺便说一下时效。".slice(0, 40));
   });
@@ -77,17 +77,17 @@ describe("会话元数据：对话发起时 upsert", () => {
     const agent = await seedAgent("客服");
     await publishAgent(agent.id);
     await chat(agent.id, "第一条", "s-two");
-    const [before] = await listSessions({ agentId: agent.id });
+    const [before] = (await listSessions({ agentId: agent.id })).items;
     await new Promise((r) => setTimeout(r, 15));
     await chat(agent.id, "第二条", "s-two");
-    const all = await listSessions({ agentId: agent.id });
+    const all = (await listSessions({ agentId: agent.id })).items;
     expect(all).toHaveLength(1);
     expect(all[0]!.title).toBe("第一条");
     expect(all[0]!.runCount).toBe(2);
     expect(new Date(all[0]!.updatedAt).getTime()).toBeGreaterThan(new Date(before!.updatedAt).getTime());
 
     await chat(agent.id, "调试一下", "s-draft", "draft");
-    expect((await listSessions({ agentId: agent.id })).find((s) => s.id === "s-draft")).toMatchObject({ mode: "playground", title: "调试一下" });
+    expect((await listSessions({ agentId: agent.id })).items.find((s) => s.id === "s-draft")).toMatchObject({ mode: "playground", title: "调试一下" });
   });
 });
 
@@ -102,24 +102,24 @@ describe("会话列表", () => {
     await chat(a.id, "改地址", "s2");
     await chat(b.id, "运费怎么算", "s3");
 
-    const ofA = await listSessions({ agentId: a.id });
+    const ofA = (await listSessions({ agentId: a.id })).items;
     expect(ofA.map((s) => [s.id, s.runCount])).toEqual([["s2", 1], ["s1", 2]]);
-    const all = await listSessions();
+    const all = (await listSessions()).items;
     expect(all.map((s) => s.id).sort()).toEqual(["s1", "s2", "s3"]);
     expect(all.find((s) => s.id === "s3")).toMatchObject({ agentName: "物流", mode: "chat" });
 
-    expect((await listSessions({ q: "退款" })).map((s) => s.id)).toEqual(["s1"]);
+    expect((await listSessions({ q: "退款" })).items.map((s) => s.id)).toEqual(["s1"]);
     // 关键词命中该会话后面的消息而不是标题；智能体名不算
-    expect((await listSessions({ q: "物流" })).map((s) => s.id)).toEqual(["s1"]);
-    expect((await listSessions({ agentId: a.id, q: "物流" })).map((s) => s.id)).toEqual(["s1"]);
-    expect(await listSessions({ q: "不存在的词" })).toEqual([]);
+    expect((await listSessions({ q: "物流" })).items.map((s) => s.id)).toEqual(["s1"]);
+    expect((await listSessions({ agentId: a.id, q: "物流" })).items.map((s) => s.id)).toEqual(["s1"]);
+    expect((await listSessions({ q: "不存在的词" })).items).toEqual([]);
 
     expect(await deleteSession("s2")).toBe(true);
-    expect((await listSessions({ agentId: a.id })).map((s) => s.id)).toEqual(["s1"]);
+    expect((await listSessions({ agentId: a.id })).items.map((s) => s.id)).toEqual(["s1"]);
 
     // 智能体删除后，它的会话也不再列出（运行记录仍在）
     await deleteAgent(b.id);
-    expect((await listSessions()).map((s) => s.id)).toEqual(["s1"]);
+    expect((await listSessions()).items.map((s) => s.id)).toEqual(["s1"]);
   });
 
   it("GET /api/sessions：未登录 401；登录后返回 { sessions }", async () => {
@@ -140,7 +140,7 @@ describe("会话详情", () => {
     await publishAgent(agent.id);
     await chat(agent.id, "第一问", "s-detail");
     await chat(agent.id, "第二问", "s-detail");
-    const runsInSession = (await listRuns({ sessionId: "s-detail" })).runs;
+    const runsInSession = (await listRuns({ sessionId: "s-detail" })).items;
     const first = runsInSession.find((r) => r.input === "第一问")!;
     await db.insert(run_steps).values([
       { run_id: first.id, seq: 1, type: "model_call", started_at: new Date(), duration_ms: 5, input: {}, output: { content: "", toolCalls: [], reasoning: "想一想" }, tokens: { totalTokens: 3 }, model: "chat" },
@@ -149,11 +149,11 @@ describe("会话详情", () => {
 
     const detail = await getSession("s-detail");
     expect(detail!.session).toMatchObject({ id: "s-detail", agentId: agent.id, agentName: "客服", title: "第一问", mode: "chat" });
-    expect(detail!.runs.map((r) => [r.input, r.steps.length])).toEqual([
+    expect(detail!.runs.items.map((r) => [r.input, r.steps.length])).toEqual([
       ["第一问", 2],
       ["第二问", 0],
     ]);
-    expect(detail!.runs[0]!.steps[0]!.output).toMatchObject({ reasoning: "想一想" });
+    expect(detail!.runs.items[0]!.steps[0]!.output).toMatchObject({ reasoning: "想一想" });
     expect(await getSession("nope")).toBeNull();
 
     const res = await getSessionRoute(get("/api/sessions/s-detail", cookie), idCtx("s-detail"));
@@ -181,12 +181,12 @@ describe("软删除会话", () => {
     const agent = await seedAgent("客服");
     await publishAgent(agent.id);
     await chat(agent.id, "要删的会话", "s-del");
-    const runId = (await listRuns({ sessionId: "s-del" })).runs[0]!.id;
+    const runId = (await listRuns({ sessionId: "s-del" })).items[0]!.id;
     await db.insert(run_steps).values({ run_id: runId, seq: 1, type: "final", started_at: new Date(), duration_ms: 1, input: {}, output: null, tokens: null, model: null });
 
     expect((await deleteSessionRoute(del("/api/sessions/s-del"), idCtx("s-del"))).status).toBe(204);
-    expect(await listSessions({ agentId: agent.id })).toEqual([]);
-    expect((await listRuns({ sessionId: "s-del" })).runs.map((r) => r.id)).toEqual([runId]);
+    expect((await listSessions({ agentId: agent.id })).items).toEqual([]);
+    expect((await listRuns({ sessionId: "s-del" })).items.map((r) => r.id)).toEqual([runId]);
     const steps = await db.select().from(run_steps).where(eq(run_steps.run_id, runId));
     expect(steps).toHaveLength(1);
 

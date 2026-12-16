@@ -17,6 +17,8 @@ import { runModeLabel, runStatus } from "@/lib/ui/labels";
 import { History } from "lucide-react";
 import { listAgents } from "@/lib/server/agents";
 import { listRuns, type RunFilter } from "@/lib/server/runs";
+import { ALL as ALL_ROWS, pagePaging } from "@/lib/server/paging";
+import { Pager } from "@/components/pager";
 import { DateField } from "./date-field";
 
 export const metadata: Metadata = { title: "运行记录 · Agent Base" };
@@ -66,8 +68,13 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
     mode: one("mode"),
     from: one("from") ? new Date(one("from")!) : undefined,
     to: one("to") ? new Date(new Date(one("to")!).getTime() + 24 * 3600 * 1000 - 1) : undefined,
+    // 运行详情页「查看全部子运行 / 派生运行」带 ?parent= / ?forked= 过来
+    parentRunId: one("parent"),
+    forkedFromRunId: one("forked"),
   };
-  const [agents, { runs, metrics }] = await Promise.all([listAgents(), listRuns(filter)]);
+  const [agents, runPage] = await Promise.all([listAgents(ALL_ROWS), listRuns(filter, pagePaging(sp))]);
+  const { items: runs, metrics } = runPage;
+  const linkedRun = filter.parentRunId ?? filter.forkedFromRunId;
   const metricsView: Array<[string, string]> = [
     ["成功率", pct(metrics.successRate)],
     ["平均步数", num(metrics.avgSteps)],
@@ -89,7 +96,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL}>全部</SelectItem>
-                  {agents.map((a) => (
+                  {agents.items.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
                     </SelectItem>
@@ -157,6 +164,15 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
 
       <section className="grid gap-3">
         <SectionTitle>运行列表</SectionTitle>
+        {linkedRun ? (
+          <p className="text-sm text-muted-foreground">
+            只显示{" "}
+            <Link href={`/runs/${linkedRun}`} className="font-mono hover:underline">
+              运行 {linkedRun.slice(0, 8)}
+            </Link>{" "}
+            的{filter.parentRunId ? "子运行" : "派生运行"} · <Link href="/runs" className="underline">清除筛选</Link>
+          </p>
+        ) : null}
         {runs.length === 0 ? (
           <Empty className="min-h-64">
             <EmptyHeader>
@@ -213,6 +229,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
                 })}
               </TableBody>
             </Table>
+            <Pager of={runPage} href="/runs" query={sp} className="border-t" />
           </Card>
         )}
       </section>
