@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { MessageSquare } from "lucide-react";
-import { cookies } from "next/headers";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { runModeLabel } from "@/lib/ui/labels";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listAgents } from "@/lib/server/agents";
 import { getSession, listSessions } from "@/lib/server/sessions";
 import { ALL as ALL_ROWS, pagePaging } from "@/lib/server/paging";
@@ -36,15 +34,6 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
 }
 
 export default async function SessionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="会话记录" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const sp = await searchParams;
   const one = (k: string): string | undefined => {
     const v = sp[k];

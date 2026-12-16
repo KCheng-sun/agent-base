@@ -165,16 +165,11 @@ test("流式与思考过程：每轮思考时展开，正文 / 工具到来后�
   await summary.click();
   await expect(reasoning).toHaveAttribute("open", "");
   await openProcessPanel(page, 4);
-  await expect(
-    page.getByText("调用工具 get_time", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /^第 \d+ 步 思考/ }),
-  ).toHaveCount(2);
-  // 最后一轮的思考与回答是两个节点
-  await expect(
-    page.getByRole("button", { name: /^第 \d+ 步 最终回答/ }),
-  ).toBeVisible();
+  const panel = page.getByText(/过程 · 4 步/).locator("xpath=ancestor::details[1]");
+  await expect(panel.getByText("调用工具 get_time", { exact: true })).toBeVisible();
+  // 列表视图：两次思考各一行；最后一轮的思考与回答是两行
+  await expect(panel.locator("summary", { hasText: "思考" })).toHaveCount(2);
+  await expect(panel.locator("summary", { hasText: "最终回答" })).toBeVisible();
 });
 
 test("对话与过程：发送 → 状态行与过程面板 → Markdown 回答；再问一轮继续追加", async ({
@@ -643,4 +638,24 @@ test("长内容：历史会话标题单行省略、列表不横向滚动；输�
     .first()
     .evaluate((el) => ({ cw: el.clientWidth, sw: el.scrollWidth }));
   expect(title.sw).toBeGreaterThan(title.cw);
+});
+
+test("过程面板只提供列表视图：没有「流程图」切换；运行详情页仍可在流程图与列表间切换", async ({ page }) => {
+  const db = createDb(process.env.TEST_DATABASE_URL!);
+  const agentId = await seedAgent("时间助手", false);
+  await openChat(page, agentId);
+  const input = page.getByLabel("输入消息");
+  await input.fill("现在几点？");
+  await input.press("Enter");
+  await openProcessPanel(page, 4);
+  const panel = page.getByText(/过程 · 4 步/).locator("xpath=ancestor::details[1]");
+  await expect(panel.locator('[data-process-view="list"]')).toBeVisible();
+  await expect(panel.getByRole("button", { name: "流程图" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "列表", exact: true })).toHaveCount(0);
+
+  // 运行详情页的流程图不受影响
+  const { rows } = (await db.execute(sql`select id from runs where agent_id = ${agentId}::uuid`)) as unknown as { rows: Array<{ id: string }> };
+  await page.goto(`/runs/${rows[0]!.id}`);
+  await expect(page.getByRole("button", { name: "流程图" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "列表", exact: true })).toBeVisible();
 });

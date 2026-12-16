@@ -5,7 +5,7 @@ import { runAgentLoop } from "../src/agent-loop.ts";
 import { FakeModelClient, FakeToolExecutor, InMemoryRunStore, toolCall, turn } from "./fixtures.ts";
 
 const model: ModelRef = { provider: { name: "p", type: "openai-compatible", baseUrl: "http://x", apiKey: "k" }, model: "m1" };
-const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null };
+const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 };
 const orderLookup: ToolDefinition & { sensitive: boolean } = {
   name: "order_lookup",
   description: "查订单",

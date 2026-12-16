@@ -127,7 +127,7 @@ test("进行中：连点「创建」只发出一次请求，请求期间按钮�
   await expect(page.getByText("已创建「连点」")).toBeVisible();
 });
 
-test("智能体页：卡片底部「使用 / 调试」「发布」「API key」；导航栏高亮当前页", async ({ page }) => {
+test("智能体页：卡片底部左「使用 / 调试」「API key」右「发布」（边框按钮）；导航栏高亮当前页", async ({ page }) => {
   await login(page);
   await prepareAgentViaApi(page);
   const { providers } = (await (await page.request.get("/api/model-providers")).json()) as { providers: Array<{ id: string }> };
@@ -145,7 +145,7 @@ test("智能体页：卡片底部「使用 / 调试」「发布」「API key」�
   const cards = page.getByRole("list", { name: "智能体列表" });
   await expect(cards.getByRole("link", { name: "上线助手" })).toBeVisible({ timeout: 60_000 });
 
-  // 卡片式：三列网格；已发布和草稿都能「使用 / 调试」（弹窗里再选目标），底部另有「发布」「API key」
+  // 卡片式：三列网格；已发布和草稿都能「使用 / 调试」（弹窗里再选目标）
   await expect(cards).toHaveCSS("grid-template-columns", /^(\S+ ){2}\S+$/);
   const cardOf = (name: string) => cards.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
   for (const [name, badge] of [
@@ -154,8 +154,17 @@ test("智能体页：卡片底部「使用 / 调试」「发布」「API key」�
   ] as const) {
     await expect(cardOf(name).getByText(badge, { exact: true })).toBeVisible();
     await expect(cardOf(name).getByRole("button", { name: `使用 / 调试 ${name}` })).toBeVisible();
-    await expect(cardOf(name).getByRole("button", { name: "发布", exact: true })).toBeVisible();
-    await expect(cardOf(name).getByRole("button", { name: "API key", exact: true })).toBeVisible();
+  }
+  // 按钮排布：左「使用 / 调试」「API key」，「发布」靠右且为边框按钮（不实心）
+  for (const name of ["上线助手", "草稿助手"]) {
+    const card = cardOf(name);
+    await expect(card.getByRole("button")).toHaveText(["使用 / 调试", "API key", "发布"]);
+    const box = async (n: string | RegExp) => (await card.getByRole("button", { name: n }).boundingBox())!;
+    const [use, key, pub, whole] = [await box(`使用 / 调试 ${name}`), await box("API key"), await box("发布"), (await card.boundingBox())!];
+    expect(key.x).toBeGreaterThan(use.x + use.width);
+    expect(pub.x).toBeGreaterThan(key.x + key.width);
+    expect(pub.x + pub.width / 2).toBeGreaterThan(whole.x + whole.width / 2);
+    await expect(card.getByRole("button", { name: "发布", exact: true })).toHaveCSS("border-top-style", "solid");
   }
 
   // 导航：当前页高亮（aria-current，且颜色区别于未选中项）
@@ -309,6 +318,8 @@ test("智能体详情：分区标题、两栏表单（中文标签、无原生�
 
   // 表单：中文标签（是否用了原生下拉由源码约定测试把关：Radix Select 在表单内会自带隐藏 select）
   await expect(page.getByLabel("最大步数")).toHaveValue(String(agent.policy.maxSteps));
+  // 运行策略的审批超时（分钟）：默认 60，清空 = 不限（null），保存后回显
+  await expect(page.getByLabel("审批超时（分钟）")).toHaveValue(String(agent.policy.approvalTimeoutMinutes));
   await expect(page.getByLabel("供应商")).toHaveText(providers[0].name);
   await page.getByLabel("供应商").click();
   await page.getByRole("option", { name: "第二供应商" }).click();
@@ -316,12 +327,16 @@ test("智能体详情：分区标题、两栏表单（中文标签、无原生�
 
   // 保存后仍是受控值落库
   await page.getByLabel("描述").fill("改一下描述");
+  await page.getByLabel("审批超时（分钟）").fill("");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible({ timeout: 60_000 });
   await page.reload();
   await expect(page.getByLabel("描述")).toHaveValue("改一下描述", { timeout: 60_000 });
   await expect(page.getByLabel("供应商")).toHaveText("第二供应商");
   await expect(page.getByLabel("模型", { exact: true })).toHaveText("chat2");
+  await expect(page.getByLabel("审批超时（分钟）")).toHaveValue("");
+  const saved = await page.request.get(`/api/agents/${agent.id}`).then((r) => r.json());
+  expect(saved.agent.policy.approvalTimeoutMinutes).toBeNull();
 });
 
 test("API key：卡片弹窗签发 → 关闭重开默认掩码 → 切换明文 → 复制 → 确认重置（旧 key 立即失效）；仅存哈希的旧 key 提示重置", async ({ page }) => {

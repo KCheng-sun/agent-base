@@ -3,7 +3,7 @@ import { ReplayStepError, replayMessagesBeforeStep, type AgentVersionConfig, typ
 import type { ChatTarget } from "@/lib/chat-model";
 import { db } from "./db";
 import { computeRunMetrics, paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
-import { agents, conversations, evaluation_scores, evaluations, run_steps, runs } from "@agent-base/db/schema";
+import { agents, approval_decisions, conversations, evaluation_scores, evaluations, run_steps, runs } from "@agent-base/db/schema";
 import { resolveRunTarget } from "./invocation";
 import { touchSession } from "./sessions";
 
@@ -334,24 +334,56 @@ export async function forkRun(runId: string, seq: number): Promise<{ id: string 
   return { id: row!.id };
 }
 
-/** 批准：waiting_approval → queued 并清空领取信息（原子条件更新；非 waiting 返回 null）。 */
-export async function approveRun(runId: string): Promise<void | null> {
-  const rows = await db
-    .update(runs)
-    .set({ status: "queued", worker_id: null, claim_token: null })
-    .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
-    .returning({ id: runs.id });
-  return rows.length === 0 ? null : undefined;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Decision = NonNullable<typeof approval_decisions.$inferSelect.decision>;
+
+/** 审批留痕：状态变更与记录写入同一事务；开始等待时刻取闸门步骤的 started_at，缺步骤退回运行的 started_at，再缺取当前时间。 */
+async function recordDecision(tx: Tx, runId: string, pending: unknown, decision: Decision, userId: string | null): Promise<void> {
+  const p = pending as { stepSeq?: number; toolCalls?: Array<{ call?: { name?: string; args?: unknown } }> } | null;
+  const stepSeq = p?.stepSeq ?? 0;
+  const toolCalls = (p?.toolCalls ?? []).flatMap((t) => (t.call?.name ? [{ name: t.call.name, args: t.call.args ?? null }] : []));
+  const [row] = await tx
+    .select({ since: sql<Date>`coalesce(${run_steps.started_at}, ${runs.started_at}, now())`.mapWith(runs.started_at) })
+    .from(runs)
+    .leftJoin(run_steps, and(eq(run_steps.run_id, runs.id), eq(run_steps.seq, stepSeq)))
+    .where(eq(runs.id, runId));
+  await tx.insert(approval_decisions).values({
+    run_id: runId,
+    step_seq: stepSeq,
+    decision,
+    decided_by: userId,
+    decided_at: new Date(),
+    tool_calls: toolCalls,
+    waiting_since: row!.since,
+  });
 }
 
-/** 拒绝：waiting_approval → failed / approval_rejected（原子条件更新；非 waiting 返回 null）。 */
-export async function rejectRun(runId: string): Promise<void | null> {
-  const rows = await db
-    .update(runs)
-    .set({ status: "failed", failure_reason: "approval_rejected", finished_at: new Date() })
-    .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
-    .returning({ id: runs.id });
-  return rows.length === 0 ? null : undefined;
+/** 批准：waiting_approval → queued 并清空领取信息，同一事务写审批记录（非 waiting 返回 null、不留记录）。 */
+export async function approveRun(runId: string, user: { id: string }): Promise<void | null> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(runs)
+      .set({ status: "queued", worker_id: null, claim_token: null })
+      .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
+      .returning({ id: runs.id, pending: runs.pending_approval });
+    if (rows.length === 0) return null;
+    await recordDecision(tx, runId, rows[0]!.pending, "approved", user.id);
+    return undefined;
+  });
+}
+
+/** 拒绝：waiting_approval → failed / approval_rejected，同一事务写审批记录（非 waiting 返回 null、不留记录）。 */
+export async function rejectRun(runId: string, user: { id: string }): Promise<void | null> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(runs)
+      .set({ status: "failed", failure_reason: "approval_rejected", finished_at: new Date() })
+      .where(and(eq(runs.id, runId), eq(runs.status, "waiting_approval")))
+      .returning({ id: runs.id, pending: runs.pending_approval });
+    if (rows.length === 0) return null;
+    await recordDecision(tx, runId, rows[0]!.pending, "rejected", user.id);
+    return undefined;
+  });
 }
 
 /** 对话发起的目标：生产版本（缺省，mode = chat）；草稿或指定版本是调试（mode = playground，不计入正式指标）。 */

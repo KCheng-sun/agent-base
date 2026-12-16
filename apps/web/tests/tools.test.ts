@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { agent_tools, agents, agent_versions, model_providers, tools } from "@agent-base/db/schema";
+import { agent_tools, agents, agent_versions, model_providers, tool_sources, tools } from "@agent-base/db/schema";
 import { createExampleMcpServer } from "@agent-base/example-mcp";
 import { startStubModel, text, type StubModel } from "@agent-base/stub-model";
 import { POST as login } from "../src/app/api/auth/login/route";
@@ -270,5 +270,23 @@ describe("工具库", () => {
     const unparsable = await parseHttp(post({ providerId, model: "stub", source: "curl x" }, admin));
     expect(unparsable.status).toBe(400);
     expect(((await unparsable.json()) as { error: string }).error).toContain("JSON");
+  });
+
+  it("出站地址校验：内网 / 元数据地址的 HTTP 工具与 MCP 源被拒（400，不落库，不发发现请求），PATCH 同样", async () => {
+    const { admin } = await bootstrap();
+    const badTool = await createTool(post({ ...HTTP_TOOL, url: "http://10.0.0.5/orders" }, admin));
+    expect(badTool.status).toBe(400);
+    expect(((await badTool.json()) as { error: string }).error).toContain("内网");
+
+    const badSource = await registerSource(post({ name: "内网 MCP", transport: "http", url: "http://169.254.169.254/mcp" }, admin));
+    expect(badSource.status).toBe(400);
+    expect(((await badSource.json()) as { error: string }).error).toContain("内网");
+    expect(await db.select().from(tool_sources)).toHaveLength(0);
+
+    const { tool } = await createHttpTool(admin);
+    const patched = await PATCH(req("PATCH", `/api/tools/${tool.id}`, admin, { url: "http://192.168.1.1/x" }), withId(tool.id));
+    expect(patched.status).toBe(400);
+    const [row] = await db.select().from(tools).where(eq(tools.id, tool.id));
+    expect(row!.http_url).toBe(HTTP_TOOL.url);
   });
 });

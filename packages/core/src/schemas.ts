@@ -65,6 +65,7 @@ export const runPolicySchema = z.object({
   perToolTimeoutMs: z.number().int().min(100).max(600_000).default(60_000),
   maxRetries: z.number().int().min(0).max(10).default(3),
   tokenBudget: z.number().int().positive().nullable().default(null), // null = 不限
+  approvalTimeoutMinutes: z.number().int().min(1).max(10_080).nullable().default(60), // null = 不限；等待审批超过该时长自动拒绝
 });
 
 export const agentCreateSchema = z.object({

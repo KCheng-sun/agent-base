@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { BookOpen } from "lucide-react";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,15 +18,6 @@ export const metadata: Metadata = { title: "Skill 库 · Agent Base" };
 export const dynamic = "force-dynamic";
 
 export default async function SkillsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="Skill 库" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const query = await searchParams;
   const skills = await listSkills(pagePaging(query));
   const actions = (

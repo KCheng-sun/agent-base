@@ -28,19 +28,19 @@ function PublishButton({ agentId, agentName }: { agentId: string; agentName: str
     }
   }
   return (
-    <Button variant="secondary" size="sm" disabled={busy} onClick={() => void publish()}>
+    <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void publish()}>
       发布
     </Button>
   );
 }
 
-/** 智能体卡片底部操作：主操作「使用 / 调试」在前（弹窗对话，目标可选生产 / 草稿 / 历史版本），其后「发布」「API key」。 */
+/** 智能体卡片底部操作：左侧「使用 / 调试」（弹窗对话，目标可选生产 / 草稿 / 历史版本）与「API key」，右侧「发布」。 */
 export function AgentCardActions({ agentId, agentName, initialSessionId }: { agentId: string; agentName: string; initialSessionId: string | null }) {
   return (
     <CardFooter className="flex flex-wrap gap-2">
       <AgentChatDialog agentId={agentId} agentName={agentName} initialSessionId={initialSessionId} />
-      <PublishButton agentId={agentId} agentName={agentName} />
       <ApiKeyDialog agentId={agentId} agentName={agentName} />
+      <PublishButton agentId={agentId} agentName={agentName} />
     </CardFooter>
   );
 }

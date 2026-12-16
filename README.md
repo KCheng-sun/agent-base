@@ -67,6 +67,13 @@ curl -s http://localhost:3000/v1/runs/<run_id> -H "Authorization: Bearer $KEY"
 
 **API 接入**：智能体卡片点 **API key** 签发 key 后，带 `Authorization: Bearer <key>` 调 `POST /v1/agents/{id}/runs` 发起运行，`GET /v1/runs/{id}` 轮询结果或 `GET /v1/runs/{id}/events` 订阅 SSE 增量。鉴权、参数、错误码与 curl / Node / Python 示例见 [`apps/web/docs/api.md`](apps/web/docs/api.md)；平台内也有 **API 接入文档** 页（`/docs/api`，从 API key 弹窗进入）。
 
+### 升级注意
+
+- **迁移**：启动时自动执行 `0004_approval_waiting_metric.sql`（告警规则指标约束加入 `approval_waiting`），无需手工操作；滚动部署顺序 migrate → worker → web。
+- **审批留档**：启动时自动执行 `0005_approval_decisions.sql`（只追加的审批记录表，数据库层禁止修改）；批准 / 拒绝 / 超时自动拒绝从此在「审批 → 已处理」可查，此前的历史审批不回填。侧栏「管理」组改名为「资源与配置」并纳入 Skill 库，权限不变。
+- **审批超时默认生效**：智能体策略新增「审批超时（分钟）」，默认 60，对存量智能体同样生效——等待批准超过时限的运行会被自动拒绝（`failed / approval_timeout`，待批准的工具不会执行）。不想限时，在智能体编辑页把该项清空（不限）。
+- **内网地址需放行**：模型供应商、MCP 源、HTTP 工具、告警 webhook 的地址现在会拒绝本机 / 内网地址（保存时就地提示）；要访问内网模型或服务，在 `.env` 把主机名加入 `OUTBOUND_ALLOW_PRIVATE_HOSTS`（逗号分隔），Compose 默认只放行内置示例 MCP。
+
 ## 本地开发
 
 ```bash

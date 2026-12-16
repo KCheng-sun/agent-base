@@ -21,14 +21,6 @@ export const dynamic = "force-dynamic";
 
 export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ agent?: string; session?: string }> }) {
   const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="智能体" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const query = await searchParams;
   // 「会话记录」页的「继续对话」带 ?agent=&session= 过来：对应卡片直接打开那段对话
   const [agents, providers] = await Promise.all([listAgents(pagePaging(query)), listProviders(ALL)]);
@@ -48,7 +40,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
             <EmptyDescription>
               {canCreate
                 ? "创建第一个智能体，发布后即可在对话中使用。"
-                : user.role === "admin"
+                : user?.role === "admin"
                   ? (
                       <>
                         请先在 <Link href="/model-providers">模型供应商</Link> 页添加。

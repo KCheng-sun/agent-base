@@ -40,6 +40,17 @@ const valid = (providerId: string) => ({ name: "退款客服", providerId, model
 describe("智能体草稿", () => {
   beforeEach(resetDb);
 
+  it("迭代 4 前创建、策略缺审批超时字段的智能体：读取时按默认 60 分钟补齐", async () => {
+    const { member, providerId } = await fresh();
+    const [legacy] = await db
+      .insert(agents)
+      .values({ name: "旧智能体", provider_id: providerId, model: "chat", policy: { maxSteps: 5, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 1, tokenBudget: null } })
+      .returning();
+    const res = await getAgent(get(`/api/agents/${legacy!.id}`, member), { params: Promise.resolve({ id: legacy!.id }) });
+    expect(res.status).toBe(200);
+    const { agent } = (await res.json()) as { agent: { policy: { approvalTimeoutMinutes: number | null } } };
+    expect(agent.policy.approvalTimeoutMinutes).toBe(60);
+  });
   /** 每个用例独立的登录用户与供应商。 */
   async function fresh() {
     const users = await bootstrap();
@@ -59,6 +70,7 @@ describe("智能体草稿", () => {
       perToolTimeoutMs: 60_000,
       maxRetries: 3,
       tokenBudget: null,
+      approvalTimeoutMinutes: 60,
     });
     expect(agent.productionVersionId).toBeNull();
     expect(agent.toolIds).toEqual([]);

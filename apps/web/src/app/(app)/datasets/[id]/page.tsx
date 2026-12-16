@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { FileText } from "lucide-react";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getDataset } from "@/lib/server/datasets";
 import { pagePaging } from "@/lib/server/paging";
 import { Pager } from "@/components/pager";
@@ -18,15 +16,6 @@ export const metadata: Metadata = { title: "用例集详情 · Agent Base" };
 export const dynamic = "force-dynamic";
 
 export default async function DatasetDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="用例集详情" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const { id } = await params;
   const sp = await searchParams;
   const dataset = await getDataset(id, pagePaging(sp));

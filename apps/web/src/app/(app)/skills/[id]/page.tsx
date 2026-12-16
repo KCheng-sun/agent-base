@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { getSkill } from "@/lib/server/skills";
@@ -14,15 +12,6 @@ export const dynamic = "force-dynamic";
 
 export default async function SkillEditPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="编辑 Skill" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const skill = await getSkill(id);
   if (!skill) {
     return (

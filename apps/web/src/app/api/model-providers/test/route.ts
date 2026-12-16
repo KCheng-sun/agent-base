@@ -1,5 +1,6 @@
 import { AiSdkModelClient, ModelError, providerCreateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
+import { outboundRejection } from "@/lib/server/outbound";
 
 /** 先测后存：用未保存的配置发一条最小消息。失败时返回 200 + ok:false 与原因，便于表单直接展示。 */
 export async function POST(req: Request) {
@@ -7,6 +8,9 @@ export async function POST(req: Request) {
   if (isResponse(admin)) return admin;
   const parsed = providerCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "参数不合法" }, { status: 400 });
+  // 先测后存的地址也要过 SSRF 校验：这一步会真的发请求
+  const rejected = await outboundRejection(parsed.data.baseUrl, "baseUrl");
+  if (rejected) return rejected;
 
   const { models, ...provider } = parsed.data;
   try {

@@ -119,4 +119,29 @@ describe("followRun", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     stop();
   });
+
+  it("非终态下事件流连续断开：重连 3 次后停止，状态保持；注入 0 退避延迟", async () => {
+    // 事件流一开就关（没发任何事件）：每次订阅都立刻断流
+    const closedStream = () =>
+      ({ ok: true, body: new ReadableStream<Uint8Array>({ start: (c) => c.close() }) }) as unknown as Response;
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (String(input).startsWith("/v1/")) return closedStream();
+      return Response.json({ run: { status: "running", failureReason: null }, steps: [] });
+    });
+    const flows: FlowState[] = [];
+    const stop = followRun({
+      runId: "r1",
+      onFlow: (f) => flows.push(f),
+      fetch: fetchImpl,
+      reconnectDelayMs: 0,
+    });
+    for (let i = 0; i < 40; i += 1) await tick();
+    // 首次详情 + 4 轮「先拉详情→订阅→断流→重取详情」= 12 次（订阅 4 次），之后不再请求
+    expect(fetchImpl).toHaveBeenCalledTimes(12);
+    expect(fetchImpl.mock.calls.filter(([u]) => String(u).startsWith("/v1/"))).toHaveLength(4);
+    expect(flows.at(-1)?.status).toBe("running");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchImpl).toHaveBeenCalledTimes(12);
+    stop();
+  });
 });

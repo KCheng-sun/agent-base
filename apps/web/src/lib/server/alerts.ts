@@ -4,6 +4,7 @@ import { sendAlertWebhook, alertMetricSchema, webhookKindSchema, validateAlertTh
 import { alert_events, alert_rules, agents } from "@agent-base/db/schema";
 import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { db } from "./db";
+import { assertOutboundUrlOrThrow } from "./outbound";
 
 export const alertRuleCreateSchema = z.object({
   name: z.string().trim().min(1, "请填写规则名称").max(100),
@@ -113,6 +114,7 @@ export async function createAlertRule(input: z.input<typeof alertRuleCreateSchem
   const parsed = alertRuleCreateSchema.parse(input);
   const err = thresholdError(parsed.metric, parsed.threshold);
   if (err) throw new AlertThresholdError(err);
+  await assertOutboundUrlOrThrow(parsed.webhookUrl);
   const row = await insertRule(parsed);
   if (!row) throw new Error("创建告警规则失败");
   return toView(row, null);
@@ -129,6 +131,7 @@ export async function updateAlertRule(
   const threshold = parsed.threshold ?? existing.threshold;
   const err = thresholdError(metric, threshold);
   if (err) throw new AlertThresholdError(err);
+  if (parsed.webhookUrl !== undefined) await assertOutboundUrlOrThrow(parsed.webhookUrl);
   const mapped = {
     name: parsed.name,
     agent_id: parsed.agentId,

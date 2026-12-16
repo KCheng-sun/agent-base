@@ -3,11 +3,12 @@ import type { ModelRef, ToolDefinition } from "../src/model-client.ts";
 import { ModelError } from "../src/model-client.ts";
 import type { RunPolicy } from "../src/agent-loop.ts";
 import { runAgentLoop, type LoopInput } from "../src/agent-loop.ts";
+import { runPolicySchema } from "../src/schemas.ts";
 import { FakeModelClient, FakeToolExecutor, InMemoryRunStore, toolCall, turn } from "./fixtures.ts";
 
 const primary: ModelRef = { provider: { name: "p", type: "openai-compatible", baseUrl: "http://x", apiKey: "k" }, model: "primary" };
 const fallback: ModelRef = { provider: primary.provider, model: "fallback" };
-const basePolicy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null };
+const basePolicy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 };
 const tool: ToolDefinition & { sensitive: boolean } = {
   name: "get_order",
   description: "查订单",
@@ -40,6 +41,17 @@ function run(
 }
 
 const retryable = () => new ModelError("429 Too Many Requests", true, 429);
+
+describe("runPolicySchema", () => {
+  it("approvalTimeoutMinutes：缺省 60，null 原样保留，越界或非整数拒绝", () => {
+    const parsed = runPolicySchema.parse({ maxSteps: 1, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 1, tokenBudget: null });
+    expect(parsed.approvalTimeoutMinutes).toBe(60);
+    expect(runPolicySchema.parse({ approvalTimeoutMinutes: null }).approvalTimeoutMinutes).toBeNull();
+    for (const bad of [0, 10081, 1.5]) {
+      expect(runPolicySchema.safeParse({ approvalTimeoutMinutes: bad }).success).toBe(false);
+    }
+  });
+});
 
 describe("运行策略", () => {
   it("步数上限：超限终止，超限请求的工具不被调用", async () => {

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   buildWebhookPayload,
   sendAlertWebhook,
@@ -6,7 +6,7 @@ import {
   type WebhookKind,
 } from "@agent-base/core";
 import { computeRunMetrics, type Db } from "@agent-base/db";
-import { alert_events, alert_rules } from "@agent-base/db/schema";
+import { agents, alert_events, alert_rules, runs } from "@agent-base/db/schema";
 
 export { buildWebhookPayload, sendAlertWebhook };
 
@@ -31,10 +31,25 @@ export async function scanAlerts(deps: AlertScanDeps): Promise<void> {
 
     const metric = rule.metric as AlertMetric;
     let value: number | null = null;
+    let samples: string[] | undefined;
     if (metric === "error_rate") {
       value = cur.terminalCount > 0 ? cur.errorRate : null;
     } else if (metric === "p95_latency") {
       value = cur.p95Ms;
+    } else if (metric === "approval_waiting") {
+      // 瞬时条数，不看时间窗；含子运行
+      const scope = rule.agent_id ? and(eq(runs.status, "waiting_approval"), eq(runs.agent_id, rule.agent_id)) : eq(runs.status, "waiting_approval");
+      const waiting = await deps.db
+        .select({ pending: runs.pending_approval, agentName: agents.name })
+        .from(runs)
+        .innerJoin(agents, eq(agents.id, runs.agent_id))
+        .where(scope)
+        .orderBy(runs.started_at);
+      value = waiting.length;
+      samples = waiting.slice(0, 3).map((w) => {
+        const call = (w.pending as { toolCalls?: Array<{ call: { name: string } }> } | null)?.toolCalls?.[0]?.call;
+        return `${w.agentName}/${call?.name ?? "?"}`;
+      });
     } else if (metric === "judge_score_drop") {
       if (cur.avgJudgeScore != null) {
         const prevFrom = new Date(curFrom.getTime() - windowMs);
@@ -66,6 +81,7 @@ export async function scanAlerts(deps: AlertScanDeps): Promise<void> {
           value,
           threshold: rule.threshold,
           windowMinutes: rule.window_minutes,
+          samples,
           at: now,
         },
         fetchImpl: deps.fetchImpl,

@@ -1,6 +1,7 @@
 import { claimRuns, createDb, heartbeatRun, reclaimStaleRuns } from "@agent-base/db";
 import { AiSdkModelClient, cipherFromEnv } from "@agent-base/core";
 import { scanAlerts } from "./alert-scanner";
+import { expireApprovalTimeouts } from "./approval-timeout-scanner";
 import { scanEvaluations } from "./eval-scanner";
 import { buildRunToolExecutor } from "./executors";
 import { processClaimedRun, type ClaimedRunHandle } from "./runner";
@@ -17,6 +18,7 @@ const HEARTBEAT_INTERVAL_MS = Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS ??
 const RECLAIM_THRESHOLD_MS = Number(process.env.WORKER_RECLAIM_THRESHOLD_MS ?? 60_000);
 const EVAL_POLL_INTERVAL_MS = Number(process.env.EVAL_POLL_INTERVAL_MS ?? 15_000);
 const ALERT_POLL_INTERVAL_MS = Number(process.env.ALERT_POLL_INTERVAL_MS ?? 60_000);
+const APPROVAL_TIMEOUT_POLL_INTERVAL_MS = Number(process.env.APPROVAL_TIMEOUT_POLL_INTERVAL_MS ?? 60_000);
 const EVENTS_PORT = Number(process.env.WORKER_EVENTS_PORT ?? 0);
 const WORKER_ID = process.env.WORKER_ID ?? `worker-${process.pid}`;
 
@@ -42,6 +44,7 @@ const activeChildren = new Map<string, string>(); // 正在父循环内执行的
 let stopping = false;
 let evalScanning = false;
 let alertScanning = false;
+let approvalExpiring = false;
 const timers: Array<ReturnType<typeof setInterval>> = [];
 
 const cipher = cipherFromEnv(); // MASTER_KEY 缺失或长度不对时拒绝启动（core crypto 契约）
@@ -118,6 +121,20 @@ function start() {
           alertScanning = false;
         });
     }, ALERT_POLL_INTERVAL_MS),
+  );
+  timers.push(
+    setInterval(() => {
+      if (stopping || approvalExpiring) return;
+      approvalExpiring = true;
+      void expireApprovalTimeouts({ db })
+        .then((ids) => {
+          for (const id of ids) console.warn(`[worker ${WORKER_ID}] 审批超时，已自动拒绝运行 ${id}`);
+        })
+        .catch((e) => console.error(`[worker ${WORKER_ID}] 审批超时扫描异常:`, e))
+        .finally(() => {
+          approvalExpiring = false;
+        });
+    }, APPROVAL_TIMEOUT_POLL_INTERVAL_MS),
   );
   void tick();
 }

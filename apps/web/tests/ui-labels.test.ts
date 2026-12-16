@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { providerTypeSchema } from "@agent-base/core";
+import { alertMetricSchema, providerTypeSchema } from "@agent-base/core";
 import {
   alertMetricLabel,
   evaluationKindLabel,
   evaluationStatus,
+  failureReasonText,
   providerTypeLabel,
   paramLocationLabel,
   runModeLabel,
@@ -65,5 +66,16 @@ describe("枚举文案（ui-design-system：枚举值的展示文案）", () => 
     expect(providerTypeLabel("gemini")).toBe("gemini");
     expect(runModeLabel("")).toBe("");
     expect(runStatus("paused")).toEqual({ label: "paused", variant: "secondary" });
+  });
+
+  it("告警指标：待审批运行数有文案", () => {
+    expect(alertMetricLabel("approval_waiting")).toBe("待审批运行数");
+  });
+
+  it("失败原因：审批相关原因显示用户可读文案，其它原样", () => {
+    expect(failureReasonText("approval_rejected")).toBe("审批被拒绝");
+    expect(failureReasonText("approval_timeout")).toBe("审批超时，已自动拒绝");
+    expect(failureReasonText("model_error")).toBe("model_error");
+    expect(failureReasonText(null)).toBe("—");
   });
 });

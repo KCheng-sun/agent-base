@@ -6,7 +6,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (isResponse(auth)) return auth;
   const { id } = await params;
   if (!(await runExists(id))) return Response.json({ error: "运行不存在" }, { status: 404 });
-  const result = await rejectRun(id);
+  const result = await rejectRun(id, auth);
   if (result === null) return Response.json({ error: "运行不在待批准状态" }, { status: 409 });
   return Response.json({ ok: true });
 }

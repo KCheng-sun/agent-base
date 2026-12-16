@@ -1,5 +1,6 @@
 import { AlertThresholdError, alertRuleCreateSchema, createAlertRule, listAlertRules } from "@/lib/server/alerts";
 import { isResponse, requireUser } from "@/lib/server/auth";
+import { OutboundUrlError } from "@/lib/server/outbound";
 import { listResponse } from "@/lib/server/paging";
 
 export async function GET(req: Request) {
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   try {
     return Response.json({ rule: await createAlertRule(parsed.data) }, { status: 201 });
   } catch (e) {
-    if (e instanceof AlertThresholdError) return Response.json({ error: e.message }, { status: 400 });
+    if (e instanceof AlertThresholdError || e instanceof OutboundUrlError) return Response.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }

@@ -3,7 +3,7 @@ import { buildProcessTree, type StepRecord } from "@agent-base/core";
 import { ProcessGraph } from "@/components/process-graph";
 import { processItems, processSummary, type AssistantState, type ChatStep } from "@/lib/chat-model";
 
-/** 每条助手回答上方的「过程」折叠面板：图形 / 列表两种视图交给共享 ProcessGraph，节点可「从此处重跑」（跳到派生运行详情）。 */
+/** 每条助手回答上方的「过程」折叠面板：只有列表视图（图形流程图仅在运行详情页），节点可「从此处重跑」（跳到派生运行详情）。 */
 export function ProcessPanel({ steps, phase, runId }: { steps: ChatStep[]; phase: AssistantState["phase"]; runId: string }) {
   if (steps.length === 0) return null;
   const run = { status: phase === "done" ? "succeeded" : phase, failureReason: null };
@@ -19,7 +19,7 @@ export function ProcessPanel({ steps, phase, runId }: { steps: ChatStep[]; phase
         {phase === "done" ? <CircleCheck className="size-4 text-success" aria-label="成功" /> : null}
       </summary>
       <div className="border-t p-3">
-        <ProcessGraph nodes={buildProcessTree(steps as unknown as StepRecord[], { runStatus: run.status })} runId={runId} runStatus={run.status} />
+        <ProcessGraph nodes={buildProcessTree(steps as unknown as StepRecord[], { runStatus: run.status })} runId={runId} runStatus={run.status} views={["list"]} />
       </div>
     </details>
   );

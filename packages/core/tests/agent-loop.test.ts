@@ -8,7 +8,7 @@ const model: ModelRef = {
   provider: { name: "p", type: "openai-compatible", baseUrl: "http://x", apiKey: "k" },
   model: "m1",
 };
-const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null };
+const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 };
 
 const orderTool: ToolDefinition & { sensitive: boolean } = {
   name: "get_order",

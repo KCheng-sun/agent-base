@@ -107,7 +107,7 @@ test("后台各页：axe 零违规且 main 恰一个", async ({ page, request })
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page).toHaveURL(/\/agents/);
 
-  for (const path of ["/agents", `/agents/${agent.id}`, `/agents/${agent.id}/chat`, "/sessions", "/runs", `/runs/${runId}`, "/evaluations", "/alerts", "/skills", "/model-providers", "/tools"]) {
+  for (const path of ["/agents", `/agents/${agent.id}`, `/agents/${agent.id}/chat`, "/sessions", "/runs", `/runs/${runId}`, "/evaluations", "/alerts", "/approvals", "/skills", "/model-providers", "/tools"]) {
     await test.step(path, async () => {
       await page.goto(path);
       // 软断言：某一页出问题时其余页面照常检查，报告里逐页列出

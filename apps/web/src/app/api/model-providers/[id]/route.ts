@@ -1,6 +1,7 @@
 import { providerUpdateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
 import { deleteProvider, updateProvider } from "@/lib/server/model-providers";
+import { outboundRejection } from "@/lib/server/outbound";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,6 +15,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
       { error: "参数不合法", fields: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })) },
       { status: 400 },
     );
+  }
+  if (parsed.data.baseUrl !== undefined) {
+    const rejected = await outboundRejection(parsed.data.baseUrl, "baseUrl");
+    if (rejected) return rejected;
   }
   const view = await updateProvider(id, parsed.data);
   return view ? Response.json({ provider: view }) : Response.json({ error: "供应商不存在" }, { status: 404 });

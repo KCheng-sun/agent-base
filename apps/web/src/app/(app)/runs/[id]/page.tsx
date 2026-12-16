@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { runModeLabel, runStatus } from "@/lib/ui/labels";
+import { failureReasonText, runModeLabel, runStatus } from "@/lib/ui/labels";
 import { listDatasets } from "@/lib/server/datasets";
 import { ALL } from "@/lib/server/paging";
 import { getRun } from "@/lib/server/runs";
@@ -26,15 +24,6 @@ export default async function RunDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="运行详情" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const { id } = await params;
   const [detail, datasets] = await Promise.all([getRun(id), listDatasets(ALL)]);
   if (!detail) {
@@ -162,7 +151,7 @@ export default async function RunDetailPage({
         {run.status === "failed" && run.failureReason ? (
           <Alert variant="destructive">
             <AlertTitle>运行失败</AlertTitle>
-            <AlertDescription>{run.failureReason}</AlertDescription>
+            <AlertDescription>{failureReasonText(run.failureReason)}</AlertDescription>
           </Alert>
         ) : null}
       </div>

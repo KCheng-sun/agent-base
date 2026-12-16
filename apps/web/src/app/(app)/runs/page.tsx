@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Badge } from "@/components/ui/badge";
@@ -48,15 +46,6 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
 }
 
 export default async function RunsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="运行记录" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const sp = await searchParams;
   const one = (k: string): string | undefined => {
     const v = sp[k];

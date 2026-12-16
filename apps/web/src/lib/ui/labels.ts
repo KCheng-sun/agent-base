@@ -15,7 +15,7 @@ const PARAM_LOCATION = { query: "查询参数", body: "请求体" };
 const RUN_MODE = { api: "API 调用", playground: "调试", evaluation: "评测", chat: "对话" };
 const STEP_TYPE = { model_call: "模型调用", tool_call: "工具调用", tool_result: "工具结果", final: "最终输出" };
 const EVALUATION_KIND = { offline: "离线评测", online: "在线抽样" };
-const ALERT_METRIC = { error_rate: "错误率", p95_latency: "p95 延迟", judge_score_drop: "评审均分下降" };
+const ALERT_METRIC = { error_rate: "错误率", p95_latency: "p95 延迟", judge_score_drop: "评审均分下降", approval_waiting: "待审批运行数" };
 const WEBHOOK_KIND = { slack: "Slack", wecom: "企业微信", dingtalk: "钉钉" };
 
 interface StatusView {
@@ -50,4 +50,7 @@ export const alertMetricLabel = (value: string) => label(ALERT_METRIC, value);
 export const webhookKindLabel = (value: string) => label(WEBHOOK_KIND, value);
 
 export const runStatus = (status: string): StatusView => RUN_STATUS[status] ?? { label: status, variant: "secondary" };
+const FAILURE_REASON: Record<string, string> = { approval_rejected: "审批被拒绝", approval_timeout: "审批超时，已自动拒绝" };
+/** 审批相关的失败原因给用户可读文案；其它原因（如 model_error）是诊断标识，原样展示 */
+export const failureReasonText = (reason: string | null | undefined) => (reason ? (FAILURE_REASON[reason] ?? reason) : "—");
 export const evaluationStatus = (status: string): StatusView => EVALUATION_STATUS[status] ?? { label: status, variant: "secondary" };

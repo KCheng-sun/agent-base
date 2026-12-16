@@ -1,5 +1,6 @@
 import { AlertThresholdError, alertRuleUpdateSchema, deleteAlertRule, updateAlertRule } from "@/lib/server/alerts";
 import { isResponse, requireUser } from "@/lib/server/auth";
+import { OutboundUrlError } from "@/lib/server/outbound";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,7 +20,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (!rule) return Response.json({ error: "告警规则不存在" }, { status: 404 });
     return Response.json({ rule });
   } catch (e) {
-    if (e instanceof AlertThresholdError) return Response.json({ error: e.message }, { status: 400 });
+    if (e instanceof AlertThresholdError || e instanceof OutboundUrlError) return Response.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }

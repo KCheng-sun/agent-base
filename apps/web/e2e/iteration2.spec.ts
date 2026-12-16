@@ -156,6 +156,22 @@ test("② 告警规则：列表 → 新建弹窗 → 测试通知结果可见", 
   await expect(
     page.locator("[data-sonner-toast][data-type=error]"),
   ).toContainText(/失败|无法|fetch/i);
+
+  // 待审批运行数：指标可选，时间窗禁用，阈值必须是不小于 0 的整数（-1 就地报错），创建后列表显示指标文案
+  await page.getByRole("button", { name: "新建告警规则" }).click();
+  await page.getByLabel("规则名称").fill("待审批提醒");
+  await page.getByLabel("指标", { exact: true }).click();
+  await page.getByRole("option", { name: "待审批运行数" }).click();
+  await expect(page.getByLabel("时间窗（分钟）")).toBeDisabled();
+  await expect(page.getByLabel("阈值")).toHaveValue("0.2");
+  await page.getByLabel("阈值").fill("-1");
+  await page.getByLabel("Webhook 地址").fill("http://127.0.0.1:1/hook");
+  await page.getByRole("button", { name: "创建" }).click();
+  await expect(page.getByRole("alert")).toContainText("不小于 0 的整数");
+  await page.getByLabel("阈值").fill("0");
+  await page.getByRole("button", { name: "创建" }).click();
+  await expect(page.getByText("已创建告警规则「待审批提醒」")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("待审批运行数", { exact: true }).first()).toBeVisible();
 });
 
 test("③ 挂子智能体 → 运行 → 运行详情子树可展开 → 从节点重跑得到派生运行", async ({
@@ -281,16 +297,16 @@ test("⑤ 对话页的过程面板：节点可展开，且每个模型 / 工具�
   await input.fill("现在几点？");
   await input.press("Enter");
   await openProcessPanel(page, 4);
-  // 图形视图里 4 个节点（思考 → 工具 → 思考 → 最终回答），点开第 2 步的抽屉里有「从此处重跑」
-  await expect(page.getByRole("button", { name: /^第 \d+ 步/ })).toHaveCount(4);
-  await page.getByRole("button", { name: /^第 2 步/ }).click();
+  // 列表视图里 4 行（思考 → 工具 → 思考 → 最终回答），每个模型 / 工具行都有「从此处重跑」
+  const panel = page.getByText(/过程 · 4 步/).locator("xpath=ancestor::details[1]");
+  await expect(panel.locator("summary").filter({ hasNotText: "过程 ·" })).toHaveCount(4);
+  // 展开第 2 步（工具）那一行，行内有「从此处重跑」
+  const row = panel.locator("details[data-seq='2']");
+  await row.locator(":scope > summary").click();
   const forkRes = page.waitForResponse(
     (r) => r.url().includes("/fork") && r.request().method() === "POST",
   );
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "从此处重跑 第 2 步" })
-    .click();
+  await row.getByRole("button", { name: "从此处重跑 第 2 步" }).click();
   expect((await forkRes).status()).toBe(201);
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/, { timeout: 30_000 });
   await expect(page.getByText(/派生自/)).toBeVisible({ timeout: 30_000 });

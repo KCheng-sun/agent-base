@@ -53,6 +53,9 @@ services:
     environment: &app_env
       DATABASE_URL: postgres://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/${POSTGRES_DB:-agent_base}
       MASTER_KEY: ${MASTER_KEY:?请在 .env 设置 MASTER_KEY（openssl rand -base64 32）}
+      # 出站地址 SSRF 防护的放行名单（逗号分隔主机名，大小写不敏感）：compose 内置的示例 MCP 源在容器网络里，
+      # 必须放行；要访问其它内网地址（本机调试的 localhost、公司内网模型）也在 .env 里追加
+      OUTBOUND_ALLOW_PRIVATE_HOSTS: ${OUTBOUND_ALLOW_PRIVATE_HOSTS:-example-mcp}
     command: ["pnpm", "--filter", "@agent-base/worker", "exec", "tsx", "src/migrate-cli.ts"]
     restart: "no"
 
@@ -115,6 +118,8 @@ services:
       # 独立扫描器：评测队列 / 告警阈值检查
       EVAL_POLL_INTERVAL_MS: ${EVAL_POLL_INTERVAL_MS:-15000}
       ALERT_POLL_INTERVAL_MS: ${ALERT_POLL_INTERVAL_MS:-60000}
+      # 审批超时扫描器轮询（到期把 waiting_approval 的运行置为 failed / approval_timeout）
+      APPROVAL_TIMEOUT_POLL_INTERVAL_MS: ${APPROVAL_TIMEOUT_POLL_INTERVAL_MS:-60000}
       # 内部 SSE 事件服务器（web 代理与健康检查）
       WORKER_EVENTS_PORT: "9200"
       WORKER_INTERNAL_TOKEN: ${WORKER_INTERNAL_TOKEN:?请在 .env 设置 WORKER_INTERNAL_TOKEN}

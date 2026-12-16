@@ -88,7 +88,7 @@ describe("发布与版本", () => {
     const config = await versionConfig(agentId, 1);
     expect(config.systemPrompt).toBe("提示 v1");
     expect(config.model).toMatchObject({ model: "m1" });
-    expect(config.policy).toEqual({ maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null });
+    expect(config.policy).toEqual({ maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 });
     const toolSnap = (config.tools as Array<Record<string, unknown>>)[0]!;
     expect(toolSnap).toMatchObject({
       toolId: tool!.id,

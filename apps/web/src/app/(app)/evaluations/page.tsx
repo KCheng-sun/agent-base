@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { ClipboardCheck, Database } from "lucide-react";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { listAgents, listVersions } from "@/lib/server/agents";
 import { listDatasets } from "@/lib/server/datasets";
 import { listEvaluations } from "@/lib/server/evaluations";
@@ -28,15 +26,6 @@ export const metadata: Metadata = { title: "评测 · Agent Base" };
 export const dynamic = "force-dynamic";
 
 export default async function EvaluationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="评测" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
 
   const query = await searchParams;
   // 评测走 ?page=，用例集走 ?datasets=

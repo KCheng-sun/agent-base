@@ -55,7 +55,7 @@ GET {BASE}/v1/runs/{run_id}
 }
 ```
 
-`status` 取值：`queued`（排队）→ `running`（执行中）→ `succeeded` / `failed`；敏感工具等待人工审批时为 `waiting_approval`，批准后继续。建议每 1～2 秒轮询一次，直到进入 `succeeded` / `failed`；失败时看 `failure_reason`。
+`status` 取值：`queued`（排队）→ `running`（执行中）→ `succeeded` / `failed`；敏感工具等待人工审批时为 `waiting_approval`，批准后继续；等待时长受智能体策略 `approvalTimeoutMinutes` 限制（默认 60 分钟，`null` 为不限），超时以 `failed` 结束、`failure_reason` 为 `approval_timeout`（被拒绝为 `approval_rejected`）。建议每 1～2 秒轮询一次，直到进入 `succeeded` / `failed`；失败时看 `failure_reason`。
 
 ## 4. 订阅事件流（可选）
 
@@ -139,7 +139,14 @@ while True:
 print(run["final_output"] or run["failure_reason"])
 ```
 
-## 6. 常见问题
+## 6. 控制台管理接口（`/api/*`，会话登录）补充
+
+- **审批超时**：智能体 `policy.approvalTimeoutMinutes` 取 1～10080 的整数或 `null`（不限），缺省 60；对存量智能体同样生效（读取时补默认值）。到期的运行由 worker 置为 `failed` / `approval_timeout`，待批准的工具不会再被调用。
+- **审批**：`POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject`；运行已不在 `waiting_approval` 时返回 `409`，`error` 为「运行不在待批准状态」。页面「审批」列出全部待审批运行（含子运行），侧栏入口显示待审批数量。每次批准 / 拒绝（以及超时自动拒绝）都会写入一条不可修改的审批记录（操作人、时间、工具与参数、开始等待时刻），在「审批 → 已处理」页签查看；没有修改或删除记录的接口。
+- **告警指标 `approval_waiting`**：待审批运行条数（含子运行，按规则作用范围统计），`threshold` 必须是不小于 0 的整数，`windowMinutes` 对它无效；待审批条数大于阈值即通知。
+- **出站地址校验（SSRF 防护）**：模型供应商 `baseUrl`（新建 / 编辑 / 测试连接）、MCP 源 `url`、HTTP 工具 `url`、告警规则 `webhookUrl` 在保存时校验——只允许 `http` / `https`，主机名不得是 `localhost` / `*.localhost` / `*.local` / `*.internal`，也不得解析到私网 / 回环 / 链路本地 / 云元数据地址。不通过返回 `400` 且**不保存**（MCP 源也不会发出发现请求），文案为「地址不允许指向内网 / 本机（SSRF 防护）；如确需访问，请把主机名加入 OUTBOUND_ALLOW_PRIVATE_HOSTS」（供应商接口另带 `fields[].path = "baseUrl"`）。放行名单是环境变量 `OUTBOUND_ALLOW_PRIVATE_HOSTS`（逗号分隔主机名，大小写不敏感）。
+
+## 7. 常见问题
 
 - **401**：key 错了、已被重置，或忘了 `Bearer ` 前缀。
 - **409**：智能体还没发布，先在页面上「发布」。

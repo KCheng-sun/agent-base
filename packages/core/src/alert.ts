@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const alertMetricSchema = z.enum(["error_rate", "p95_latency", "judge_score_drop"]);
+export const alertMetricSchema = z.enum(["error_rate", "p95_latency", "judge_score_drop", "approval_waiting"]);
 export type AlertMetric = z.infer<typeof alertMetricSchema>;
 
 export const webhookKindSchema = z.enum(["slack", "wecom", "dingtalk"]);
@@ -10,6 +10,7 @@ const METRIC_LABEL: Record<AlertMetric, string> = {
   error_rate: "错误率",
   p95_latency: "p95 延迟",
   judge_score_drop: "评审均分下降",
+  approval_waiting: "待审批运行数",
 };
 
 export interface AlertPayloadInfo {
@@ -20,6 +21,8 @@ export interface AlertPayloadInfo {
   windowMinutes: number;
   at: Date;
   test?: boolean;
+  /** approval_waiting：最近几条待审批的「智能体/工具」摘要 */
+  samples?: string[];
 }
 
 function formatMetricValue(metric: AlertMetric, v: number): string {
@@ -29,7 +32,9 @@ function formatMetricValue(metric: AlertMetric, v: number): string {
 
 export function buildWebhookPayload(kind: WebhookKind, info: AlertPayloadInfo): Record<string, unknown> {
   const prefix = info.test ? "[测试通知] " : "[告警] ";
-  const text = `${prefix}${info.ruleName}｜指标：${METRIC_LABEL[info.metric]}｜当前值：${formatMetricValue(info.metric, info.value)}｜阈值：${formatMetricValue(info.metric, info.threshold)}｜窗口：${info.windowMinutes} 分钟｜时间：${info.at.toISOString()}`;
+  // 待审批运行数是瞬时条数，没有时间窗；改列最近几条待审批项
+  const scope = info.metric === "approval_waiting" ? (info.samples?.length ? `最近：${info.samples.join("、")}｜` : "") : `窗口：${info.windowMinutes} 分钟｜`;
+  const text = `${prefix}${info.ruleName}｜指标：${METRIC_LABEL[info.metric]}｜当前值：${formatMetricValue(info.metric, info.value)}｜阈值：${formatMetricValue(info.metric, info.threshold)}｜${scope}时间：${info.at.toISOString()}`;
   if (kind === "slack") return { text };
   return { msgtype: "text", text: { content: text } };
 }
@@ -70,6 +75,9 @@ export function validateAlertThreshold(metric: AlertMetric, threshold: number): 
   }
   if (metric === "p95_latency") {
     return threshold > 0 ? null : "p95 延迟阈值必须大于 0（毫秒）";
+  }
+  if (metric === "approval_waiting") {
+    return Number.isInteger(threshold) && threshold >= 0 ? null : "待审批运行数阈值必须是不小于 0 的整数";
   }
   return threshold > 0 && threshold <= 4 ? null : "评审均分下降阈值必须在 (0, 4] 之间";
 }

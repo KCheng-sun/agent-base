@@ -2,6 +2,7 @@ import { providerCreateSchema } from "@agent-base/core";
 import { isResponse, requireAdmin } from "@/lib/server/auth";
 import { createProvider, listProviders, providerNameExists } from "@/lib/server/model-providers";
 import { listResponse } from "@/lib/server/paging";
+import { outboundRejection } from "@/lib/server/outbound";
 
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
@@ -20,5 +21,7 @@ export async function POST(req: Request) {
     );
   }
   if (await providerNameExists(parsed.data.name)) return Response.json({ error: "名称已存在", fields: [{ path: "name", message: "已存在同名供应商" }] }, { status: 409 });
+  const rejected = await outboundRejection(parsed.data.baseUrl, "baseUrl");
+  if (rejected) return rejected;
   return Response.json({ provider: await createProvider(parsed.data) });
 }

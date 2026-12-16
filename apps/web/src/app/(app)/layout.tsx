@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
+import { countPendingApprovals } from "@/lib/server/approvals";
 import { LogoutButton } from "./logout-button";
 import { NavLinks } from "./nav-links";
 
@@ -30,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <NavLinks admin={user?.role === "admin"} />
+          <NavLinks admin={user?.role === "admin"} pendingApprovals={await countPendingApprovals()} />
         </SidebarContent>
         <SidebarFooter>
           <p className="truncate px-2 text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden" title={user?.email}>

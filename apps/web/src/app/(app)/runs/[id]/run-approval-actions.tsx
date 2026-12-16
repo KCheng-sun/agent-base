@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { mutate } from "@/lib/ui/mutate";
 
@@ -11,7 +12,10 @@ export function RunApprovalActions({ runId }: { runId: string }) {
 
   async function act(action: "approve" | "reject") {
     setBusy(action);
-    if (await mutate(`/api/runs/${runId}/${action}`, { method: "POST" })) router.refresh();
+    if (await mutate(`/api/runs/${runId}/${action}`, { method: "POST" })) {
+      toast.success(action === "approve" ? "已批准" : "已拒绝");
+      router.refresh();
+    }
     setBusy(null);
   }
 

@@ -103,7 +103,7 @@ describe("/v1 外部发起", () => {
 });
 
 describe("resolveRunTarget", () => {
-  const POLICY = { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null };
+  const POLICY = { maxSteps: 20, timeoutMs: 300000, perToolTimeoutMs: 60000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 };
 
   it("未指定版本：取生产版本的 id 与 policy", async () => {
     const { agentId, version1 } = await seedPublishedAgent();

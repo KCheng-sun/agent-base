@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
+import dns from "node:dns/promises";
+
+// 出站地址校验（SSRF）：vitest 下不碰真实 DNS，所有域名解析到公网 IP；本地假地址（stub 模型、示例 MCP）走放行名单。
+// 本文件也被 playwright 的 global-setup 引入，所以只在 vitest 里替换
+if (process.env.VITEST) {
+  dns.lookup = (async () => [{ address: "93.184.216.34", family: 4 }]) as unknown as typeof dns.lookup;
+  process.env.OUTBOUND_ALLOW_PRIVATE_HOSTS ??= "localhost,127.0.0.1";
+}
 
 // 从仓库根 .env 读取未设置的变量
 const envPath = path.resolve(import.meta.dirname, "../../../.env");

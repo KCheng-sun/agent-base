@@ -76,7 +76,7 @@ const toView = async (row: AgentRow): Promise<AgentView> => ({
   fallbackProviderId: row.fallback_provider_id,
   fallbackModel: row.fallback_model,
   ...(await mountsOf(row.id)),
-  policy: row.policy as RunPolicy,
+  policy: runPolicySchema.parse(row.policy), // 存量 jsonb 缺的字段（如 approvalTimeoutMinutes）按默认补齐
   productionVersionId: row.production_version_id,
   hasApiKey: row.api_key_hash != null,
   createdAt: row.created_at,

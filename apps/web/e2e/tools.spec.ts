@@ -309,7 +309,8 @@ test("工具列表过长时表内滚动、表头吸顶，页面本身不被撑�
     });
     expect(res.ok()).toBe(true);
   }
-  await page.goto("/tools");
+  // 工具表是服务端分页（默认 20 条）：把 30 条都拉到一页才能测表内滚动
+  await page.goto("/tools?pageSize=100");
   const table = page.getByRole("table").first();
   await expect(table.getByText("bulk_29")).toBeAttached({ timeout: 60_000 });
   const scroller = table.locator('xpath=ancestor::div[@data-slot="table-container"]');

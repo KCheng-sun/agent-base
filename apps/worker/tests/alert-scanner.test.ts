@@ -231,4 +231,78 @@ describe("alert-scanner（Task 3.1）", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toContain("ECONNREFUSED");
   });
+
+  it("待审批运行数：有条数即越界，通知一次并带智能体/工具，处理完重新武装再通知", async () => {
+    const { agent } = await seedAgent();
+    const rule = await seedRule({ name: "待审批提醒", metric: "approval_waiting", threshold: 0 });
+    const calls: Array<{ body: { text: string } }> = [];
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      calls.push({ body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response("ok", { status: 200 });
+    };
+    const waiting = await seedWaitingRun(agent.id);
+
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.text).toContain("当前值：1");
+    expect(calls[0]!.body.text).toContain("最近：客服/refund_api");
+    expect(calls[0]!.body.text).not.toContain("窗口");
+
+    // 下一周期仍待审批：不重发
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    expect(calls).toHaveLength(1);
+
+    // 处理完：重新武装
+    await db.update(runs).set({ status: "queued" }).where(eq(runs.id, waiting.id));
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    const [recovered] = await db.select().from(alert_rules).where(eq(alert_rules.id, rule.id));
+    expect(recovered!.breach_since).toBeNull();
+    expect(calls).toHaveLength(1);
+
+    // 又出现一条：再通知一次
+    await seedWaitingRun(agent.id, "transfer_api");
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body.text).toContain("客服/transfer_api");
+  });
+
+  it("待审批运行数：只计作用范围内的运行，阈值未超过不触发", async () => {
+    const { agent: own, provider } = await seedAgent();
+    const [other] = await db
+      .insert(agents)
+      .values({ name: "对账助手", provider_id: provider.id, model: "m", system_prompt: "hi", policy: DEFAULT_POLICY })
+      .returning();
+    const rule = await seedRule({ agent_id: own.id, metric: "approval_waiting", threshold: 0 });
+    const calls: Array<{ body: { text: string } }> = [];
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      calls.push({ body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response("ok", { status: 200 });
+    };
+    await seedWaitingRun(own.id);
+    await seedWaitingRun(other!.id);
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.text).toContain("当前值：1"); // 另一个智能体的那条不计
+
+    await db.update(alert_rules).set({ threshold: 1, breach_since: null }).where(eq(alert_rules.id, rule.id));
+    await scanAlerts({ db, fetchImpl: fakeFetch });
+    expect(calls).toHaveLength(1); // 1 ≤ 阈值 1：不触发并重新武装
+    const [after] = await db.select().from(alert_rules).where(eq(alert_rules.id, rule.id));
+    expect(after!.breach_since).toBeNull();
+  });
 });
+
+async function seedWaitingRun(agentId: string, toolName = "refund_api") {
+  const [r] = await db
+    .insert(runs)
+    .values({
+      agent_id: agentId,
+      mode: "api",
+      status: "waiting_approval",
+      input: "退款",
+      policy: DEFAULT_POLICY,
+      pending_approval: { stepSeq: 1, toolCalls: [{ call: { id: `c-${toolName}`, name: toolName, args: { amount: 200 } }, sensitive: true }] },
+    })
+    .returning();
+  return r!;
+}

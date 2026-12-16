@@ -53,6 +53,8 @@ export interface ProcessGraphProps {
   runStatus?: string;
   failureReason?: string | null;
   defaultView?: "graph" | "list";
+  /** 可用视图；只有一项时不渲染切换栏（对话过程面板只给列表）。 */
+  views?: Array<"graph" | "list">;
 }
 
 type NodeStatus = "running" | "waiting" | "failed" | "done";
@@ -901,8 +903,9 @@ export function ProcessGraph({
   runStatus = "succeeded",
   failureReason = null,
   defaultView = "graph",
+  views = ["graph", "list"],
 }: ProcessGraphProps) {
-  const [view, setView] = useState(defaultView);
+  const [view, setView] = useState(views.includes(defaultView) ? defaultView : views[0]!);
   const [selected, setSelected] = useState<NodeSelection | null>(null);
   // 抽屉关闭时焦点回到刚才的节点（Radix 默认只回到触发器，这里没有触发器）
   const selectedKeyRef = useRef<string | null>(null);
@@ -915,6 +918,7 @@ export function ProcessGraph({
   const close = useCallback(() => setSelected(null), []);
   return (
     <div className="grid gap-3" data-process-view={view}>
+      {views.length > 1 ? (
       <div
         role="group"
         aria-label="视图"
@@ -939,6 +943,7 @@ export function ProcessGraph({
           列表
         </Button>
       </div>
+      ) : null}
       {current.nodes.length === 0 ? (
         <p className="text-sm text-muted-foreground">尚无步骤</p>
       ) : view === "list" ? (

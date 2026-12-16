@@ -47,6 +47,8 @@ export default defineConfig({
       // Playground SSE 代理 → worker 内部事件流（playground.spec.ts 启动 worker）
       WORKER_URL: `http://127.0.0.1:${E2E_WORKER_PORT}`,
       WORKER_INTERNAL_TOKEN: E2E_WORKER_TOKEN,
+      // e2e 里的假地址（stub 模型、示例 MCP、不解析的 example.com）走 SSRF 放行名单
+      OUTBOUND_ALLOW_PRIVATE_HOSTS: "localhost,127.0.0.1,stub,x,api.example.com,example.com",
     },
   },
   globalSetup: "./e2e/global-setup.ts",

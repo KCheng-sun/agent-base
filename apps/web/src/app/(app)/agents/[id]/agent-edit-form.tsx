@@ -65,6 +65,7 @@ export function AgentEditForm({
       perToolTimeoutMs: Number(fd.get("perToolTimeoutMs")),
       maxRetries: Number(fd.get("maxRetries")),
       tokenBudget: fd.get("tokenBudget") === "" ? null : Number(fd.get("tokenBudget")),
+      approvalTimeoutMinutes: fd.get("approvalTimeoutMinutes") === "" ? null : Number(fd.get("approvalTimeoutMinutes")),
     };
     const [fallbackProviderId, fallbackModel] = fallback === NO_FALLBACK ? [null, null] : fallback.split("|");
     setMessage(null);
@@ -259,6 +260,7 @@ export function AgentEditForm({
           <PolicyField label="单个工具超时（毫秒）" name="perToolTimeoutMs" defaultValue={agent.policy.perToolTimeoutMs} min={100} />
           <PolicyField label="最大重试次数" name="maxRetries" defaultValue={agent.policy.maxRetries} min={0} />
           <PolicyField label="Token 预算" name="tokenBudget" defaultValue={agent.policy.tokenBudget ?? ""} min={1} placeholder="不限" />
+          <PolicyField label="审批超时（分钟）" name="approvalTimeoutMinutes" defaultValue={agent.policy.approvalTimeoutMinutes ?? ""} min={1} placeholder="不限" />
         </Card>
       </section>
 

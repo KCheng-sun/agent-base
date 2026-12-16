@@ -315,7 +315,7 @@ export const alert_rules = pgTable(
     updated_at: ts(),
   },
   (t) => [
-    check("alert_rules_metric_check", sql`${t.metric} in ('error_rate','p95_latency','judge_score_drop')`),
+    check("alert_rules_metric_check", sql`${t.metric} in ('error_rate','p95_latency','judge_score_drop','approval_waiting')`),
     check("alert_rules_webhook_kind_check", sql`${t.webhook_kind} in ('slack','wecom','dingtalk')`),
   ],
 );
@@ -353,5 +353,24 @@ export const run_steps = pgTable(
   (t) => [
     uniqueIndex("run_steps_run_seq_unique").on(t.run_id, t.seq),
     check("run_steps_type_check", sql`${t.type} in ('model_call','tool_call','tool_result','final')`),
+  ],
+);
+
+/** 审批记录（只追加）：批准 / 拒绝 / 超时自动拒绝各一条；触发器禁止 UPDATE（迁移 0005）。 */
+export const approval_decisions = pgTable(
+  "approval_decisions",
+  {
+    id: id(),
+    run_id: uuid().notNull().references(() => runs.id, { onDelete: "cascade" }),
+    step_seq: integer().notNull(),
+    decision: text().$type<"approved" | "rejected" | "timeout">().notNull(),
+    decided_by: uuid().references(() => users.id, { onDelete: "set null" }), // 超时自动拒绝为空
+    decided_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    tool_calls: jsonb().$type<{ name: string; args: unknown }[]>().default([]).notNull(), // 待批准工具的快照
+    waiting_since: timestamp({ withTimezone: true }).notNull(), // 进入等待的时刻（闸门步骤 started_at）
+  },
+  (t) => [
+    index("approval_decisions_decided_at_idx").on(t.decided_at.desc()),
+    check("approval_decisions_decision_check", sql`${t.decision} in ('approved','rejected','timeout')`),
   ],
 );

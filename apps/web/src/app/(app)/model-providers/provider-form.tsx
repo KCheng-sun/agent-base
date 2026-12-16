@@ -50,7 +50,8 @@ export function ProviderForm({ onSaved, onCancel }: { onSaved: () => void; onCan
       });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; fields?: Array<{ path: string; message: string }> };
       if (!res.ok || body.ok === false) {
-        const detail = body.fields?.map((f) => `${f.path}: ${f.message}`).join("；");
+        // 与 error 相同的字段文案（如出站地址校验）不再重复拼一遍
+        const detail = body.fields?.filter((f) => f.message !== body.error).map((f) => `${f.path}: ${f.message}`).join("；");
         setError(detail ? `${body.error ?? "请求失败"}：${detail}` : (body.error ?? "请求失败"));
         return;
       }

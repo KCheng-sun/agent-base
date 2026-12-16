@@ -95,7 +95,9 @@ export function AlertRuleForm({
       ? "0–1 之间的小数，例如 0.2 表示错误率超过 20%"
       : metric === "p95_latency"
         ? "单位毫秒，例如 3000 表示 p95 延迟超过 3 秒"
-        : "0–4 之间，表示评审均分环比下降超过该值（1–5 分制）";
+        : metric === "approval_waiting"
+          ? "不小于 0 的整数：待审批运行条数超过该值即通知，0 表示一出现待审批就通知（不看时间窗）"
+          : "0–4 之间，表示评审均分环比下降超过该值（1–5 分制）";
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
@@ -121,7 +123,7 @@ export function AlertRuleForm({
       </div>
       <div className="grid gap-2">
         <Label htmlFor="alert-window">时间窗（分钟）</Label>
-        <Input id="alert-window" type="number" min={5} max={10080} step={5} value={windowMinutes} onChange={(e) => setWindowMinutes(e.target.value)} required />
+        <Input id="alert-window" type="number" min={5} max={10080} step={5} value={windowMinutes} onChange={(e) => setWindowMinutes(e.target.value)} required disabled={metric === "approval_waiting"} />
       </div>
       <div className="grid gap-2">
         <Label htmlFor="alert-metric">指标</Label>
@@ -133,6 +135,7 @@ export function AlertRuleForm({
             <SelectItem value="error_rate">错误率</SelectItem>
             <SelectItem value="p95_latency">p95 延迟</SelectItem>
             <SelectItem value="judge_score_drop">评审均分下降</SelectItem>
+            <SelectItem value="approval_waiting">待审批运行数</SelectItem>
           </SelectContent>
         </Select>
       </div>

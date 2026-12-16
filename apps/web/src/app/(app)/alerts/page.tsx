@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { BellRing } from "lucide-react";
 import { listAlertEvents, listAlertRules } from "@/lib/server/alerts";
 import { ALL, pagePaging } from "@/lib/server/paging";
 import { Pager } from "@/components/pager";
 import { listAgents } from "@/lib/server/agents";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Badge } from "@/components/ui/badge";
@@ -35,15 +33,6 @@ function formatValue(metric: string, v: number): string {
 }
 
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="告警" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
 
   const query = await searchParams;
   // 规则走 ?page=，事件走 ?events=
@@ -53,7 +42,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="grid min-w-0 gap-8">
-      <PageHeader title="告警" description="按时间窗监控错误率、延迟与评审均分，越过阈值时通过 webhook 通知" />
+      <PageHeader title="告警" description="按时间窗监控错误率、延迟与评审均分，待审批条数不看时间窗；越过阈值时通过 webhook 通知" />
 
       <section className="grid min-w-0 gap-4">
         <div className="flex items-center justify-between gap-4">
@@ -93,7 +82,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                     <TableCell>
                       {alertMetricLabel(r.metric)} &gt; {formatValue(r.metric, r.threshold)}
                     </TableCell>
-                    <TableCell>{r.windowMinutes} 分钟</TableCell>
+                    <TableCell>{r.metric === "approval_waiting" ? "—" : `${r.windowMinutes} 分钟`}</TableCell>
                     <TableCell>{webhookKindLabel(r.webhookKind)}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">

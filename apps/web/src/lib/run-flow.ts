@@ -23,6 +23,8 @@ export function followRun(opts: {
   /** 已知的运行状态（调用方手里已有详情时传）：有值就不再先拉详情；终态则不订阅 */
   initialStatus?: string | null;
   fetch?: Fetch;
+  /** 重连退避基数（毫秒）：第 n 次重连等 n 倍；测试传 0 */
+  reconnectDelayMs?: number;
 }): () => void {
   const {
     runId,
@@ -30,6 +32,7 @@ export function followRun(opts: {
     onError,
     initialStatus,
     fetch: fetchImpl = fetch,
+    reconnectDelayMs = 1000,
   } = opts;
   const controller = new AbortController();
   let attempt = 0;
@@ -103,7 +106,7 @@ export function followRun(opts: {
     )
       return;
     attempt += 1;
-    setTimeout(() => void connect(), 1000 * attempt);
+    setTimeout(() => void connect(), reconnectDelayMs * attempt);
   };
   void connect();
   return () => controller.abort();

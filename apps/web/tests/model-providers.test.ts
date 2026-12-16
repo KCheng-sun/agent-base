@@ -150,4 +150,22 @@ describe("model-providers / test (先测后存)", () => {
     const res = await testConnection(post({ ...VALID, baseUrl: "http://127.0.0.1:9/v1" }, admin));
     expect(((await res.json()) as { ok: boolean; error: string })).toMatchObject({ ok: false, error: expect.stringMatching(/无法连接/) });
   });
+
+  it("baseUrl 指向内网：创建 / 编辑 / 测试连接都被拒（400），不落库", async () => {
+    const { admin } = await bootstrap();
+    const bad = await createProvider({ ...VALID, baseUrl: "http://10.0.0.5/v1" }, admin);
+    expect(bad.res.status).toBe(400);
+    expect(String(bad.body.error)).toContain("内网");
+    expect(await db.select().from(model_providers)).toHaveLength(0);
+
+    await createProvider(VALID, admin);
+    const [row] = await db.select().from(model_providers);
+    const patched = await PATCH(post({ baseUrl: "http://192.168.1.9/v1" }, admin), { params: Promise.resolve({ id: row!.id }) });
+    expect(patched.status).toBe(400);
+    expect((await db.select().from(model_providers))[0]!.base_url).toBe(VALID.baseUrl);
+
+    const test = await testConnection(post({ ...VALID, baseUrl: "http://10.0.0.5/v1" }, admin));
+    expect(test.status).toBe(400);
+    expect(((await test.json()) as { error: string }).error).toContain("内网");
+  });
 });

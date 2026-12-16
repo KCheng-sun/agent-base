@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { getEvaluationReport } from "@/lib/server/evaluations";
 import { pagePaging } from "@/lib/server/paging";
 import { Pager } from "@/components/pager";
@@ -18,15 +16,6 @@ export const metadata: Metadata = { title: "评测报告 · Agent Base" };
 export const dynamic = "force-dynamic";
 
 export default async function EvaluationReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="评测报告" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const { id } = await params;
   const sp = await searchParams;
   const report = await getEvaluationReport(id, pagePaging(sp));

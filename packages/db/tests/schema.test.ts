@@ -27,6 +27,7 @@ const TABLES = [
   "evaluation_scores",
   "alert_rules",
   "alert_events",
+  "approval_decisions",
 ];
 
 // design.md D2 / D5 / D7 与 iteration-2 要求的列
@@ -97,6 +98,7 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   model_providers: ["id", "name", "type", "base_url", "api_key_enc", "models", "created_at", "updated_at"],
   tools: ["id", "source_id", "name", "description", "input_schema", "sensitive", "kind", "http_headers_enc"],
   agents: ["id", "provider_id", "model", "fallback_provider_id", "fallback_model", "system_prompt", "policy", "production_version_id", "api_key_hash", "deleted_at"],
+  approval_decisions: ["id", "run_id", "step_seq", "decision", "decided_by", "decided_at", "tool_calls", "waiting_since"],
 };
 
 let client: Client;
@@ -206,5 +208,40 @@ describe("schema", () => {
       [base.agent_id, "{}", base.input],
     );
     expect(chat.rows[0].mode).toBe("chat");
+  });
+
+  it("alert_rules.metric 允许 approval_waiting，未知指标仍被拒", async () => {
+    const insert = (metric: string) =>
+      client.query(
+        "INSERT INTO alert_rules (name, metric, threshold, webhook_kind, webhook_url) VALUES ($1, $2, 0, 'slack', 'https://hooks.example.com/x') RETURNING metric",
+        [`rule-${metric}`, metric],
+      );
+    const ok = await insert("approval_waiting");
+    expect(ok.rows[0].metric).toBe("approval_waiting");
+    await expect(insert("bogus")).rejects.toThrow(/check/i);
+  });
+
+  it("审批记录表：decision 受 check 约束，UPDATE 被触发器拒绝", async () => {
+    const user = await client.query("INSERT INTO users (email, password_hash, role) VALUES ('dec@b.c', 'x', 'admin') RETURNING id");
+    const provider = await client.query("INSERT INTO model_providers (name, type, base_url, api_key_enc, models) VALUES ('p-dec', 'openai-compatible', 'http://x', 'enc', '[]') RETURNING id");
+    const agent = await client.query("INSERT INTO agents (name, provider_id, model, policy) VALUES ('a-dec', $1, 'm', '{}') RETURNING id", [provider.rows[0].id]);
+    const run = await client.query(
+      "INSERT INTO runs (agent_id, mode, status, policy, input) VALUES ($1, 'api', 'waiting_approval', '{}', 'hi') RETURNING id",
+      [agent.rows[0].id],
+    );
+    const base = [run.rows[0].id, 1, user.rows[0].id];
+    await expect(
+      client.query(
+        "INSERT INTO approval_decisions (run_id, step_seq, decision, decided_by, decided_at, tool_calls, waiting_since) VALUES ($1, $2, 'bogus', $3, now(), '[]', now())",
+        base,
+      ),
+    ).rejects.toThrow(/check/i);
+    const ok = await client.query(
+      "INSERT INTO approval_decisions (run_id, step_seq, decision, decided_by, decided_at, tool_calls, waiting_since) VALUES ($1, $2, 'approved', $3, now(), '[]', now()) RETURNING id",
+      base,
+    );
+    await expect(client.query("UPDATE approval_decisions SET decision = 'rejected' WHERE id = $1", [ok.rows[0].id])).rejects.toThrow(
+      /immutable|不可修改/i,
+    );
   });
 });

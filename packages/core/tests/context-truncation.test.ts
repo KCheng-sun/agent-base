@@ -107,7 +107,7 @@ describe("按组截断（Task 7.1：不拆配对、不丢最后一条 user）", 
 describe("循环中的截断", () => {
   const model: ModelRef = { provider: { name: "p", type: "openai-compatible", baseUrl: "http://x", apiKey: "k" }, model: "m1" };
   const tool: ToolDefinition & { sensitive: boolean } = { name: "t", description: "d", inputSchema: { type: "object" }, sensitive: false };
-  const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null };
+  const policy: RunPolicy = { maxSteps: 20, timeoutMs: 300_000, perToolTimeoutMs: 60_000, maxRetries: 3, tokenBudget: null, approvalTimeoutMinutes: 60 };
 
   it("请求模型前截断，完整历史仍在 store", async () => {
     const modelClient = new FakeModelClient([

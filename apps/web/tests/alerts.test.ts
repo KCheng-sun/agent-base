@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../src/lib/server/db";
 import { alert_events, alert_rules } from "@agent-base/db/schema";
 import { mustCookie, post, resetDb } from "./setup";
@@ -101,7 +101,7 @@ describe("alerts API（Task 3.2）", () => {
         metric: "p95_latency",
         threshold: 2000,
         webhookKind: "dingtalk",
-        webhookUrl: "http://hook.local/test",
+        webhookUrl: "http://localhost/test",
         enabled: true,
       }),
     );
@@ -121,5 +121,29 @@ describe("alerts API（Task 3.2）", () => {
     const body = (await failRes.json()) as { error: string };
     expect(body.error).toContain("500");
     vi.restoreAllMocks();
+  });
+
+  it("webhookUrl 指向内网：创建 / 编辑被拒（400），规则不保存", async () => {
+    const base = {
+      name: "内网 webhook",
+      agentId: null,
+      windowMinutes: 60,
+      metric: "error_rate",
+      threshold: 0.2,
+      webhookKind: "slack",
+      webhookUrl: "http://10.0.0.5/hook",
+      enabled: true,
+    };
+    const bad = await createRuleRoute(req("POST", "http://test/api/alerts", base));
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toContain("内网");
+    expect(await db.select().from(alert_rules)).toHaveLength(0);
+
+    const ok = await createRuleRoute(req("POST", "http://test/api/alerts", { ...base, webhookUrl: "https://hooks.slack.com/x" }));
+    const rule = ((await ok.json()) as { rule: { id: string } }).rule;
+    const patch = await updateRuleRoute(req("PATCH", `http://test/api/alerts/${rule.id}`, { webhookUrl: "http://169.254.169.254/hook" }), { params: Promise.resolve({ id: rule.id }) });
+    expect(patch.status).toBe(400);
+    const [row] = await db.select().from(alert_rules).where(eq(alert_rules.id, rule.id));
+    expect(row!.webhook_url).toBe("https://hooks.slack.com/x");
   });
 });

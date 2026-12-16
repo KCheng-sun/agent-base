@@ -6,6 +6,7 @@ import { agent_tools, agents, tool_sources, tools } from "@agent-base/db/schema"
 import { paginate, totalField, type Page, type PagingInput } from "@agent-base/db";
 import { cipher } from "./cipher";
 import { db } from "./db";
+import { assertOutboundUrl } from "./outbound";
 
 export type ToolSourceCreate = z.infer<typeof toolSourceCreateSchema>;
 export type HttpToolCreate = z.infer<typeof httpToolCreateSchema>;
@@ -113,6 +114,8 @@ const isUniqueViolation = (e: unknown): boolean => {
 export async function createHttpTool(input: HttpToolCreate): Promise<ToolView | { error: string }> {
   const check = validateInputSchema(input.inputSchema);
   if (!check.ok) return { error: check.error };
+  const outbound = await assertOutboundUrl(input.url);
+  if (!outbound.ok) return { error: outbound.error };
   try {
     const [row] = await db
       .insert(tools)
@@ -159,6 +162,10 @@ export async function updateTool(id: string, input: HttpToolUpdate): Promise<Too
     if (!check.ok) return { error: check.error };
     patch.input_schema = input.inputSchema;
   }
+  if (input.url !== undefined) {
+    const outbound = await assertOutboundUrl(input.url);
+    if (!outbound.ok) return { error: outbound.error };
+  }
   try {
     const [row] = await db.update(tools).set(patch).where(eq(tools.id, id)).returning();
     return row ? toToolView(row) : undefined;
@@ -180,6 +187,9 @@ export async function registerMcpSource(
   input: ToolSourceCreate,
 ): Promise<{ ok: true; source: ToolSourceView; tools: ToolView[] } | { ok: false; error: string }> {
   const headers = input.headers ?? {};
+  // SSRF 防护：校验必须在发现请求之前
+  const outbound = await assertOutboundUrl(input.url);
+  if (!outbound.ok) return { ok: false, error: outbound.error };
   let discovered: ToolDefinition[];
   try {
     discovered = await discoverMcpTools({ transport: input.transport, url: input.url, headers }, { timeoutMs: 10_000 });

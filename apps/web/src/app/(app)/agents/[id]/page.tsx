@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { PageHeader } from "@/components/page-header";
 import { SectionTitle } from "@/components/section-title";
 import { Badge } from "@/components/ui/badge";
@@ -22,15 +20,6 @@ export const dynamic = "force-dynamic";
 
 export default async function AgentEditPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
-  const user = await getSessionUserByCookieHeader((await cookies()).toString());
-  if (!user) {
-    return (
-      <div className="grid gap-6">
-        <PageHeader title="智能体" />
-        <p className="text-muted-foreground">请先登录。</p>
-      </div>
-    );
-  }
   const agent = await getAgent(id);
   if (!agent) {
     return (
