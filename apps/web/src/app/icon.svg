@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Agent Base 品牌标识：底座托起一颗带轨道环的智能体球（托管底座）。渐变色阶是写死的品牌色，不走界面令牌。 -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="0.5" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1e40af"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="35%" cy="28%" r="80%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#dbeafe"/>
+      <stop offset="1" stop-color="#93c5fd"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <!-- 光晕 -->
+  <circle cx="32" cy="23" r="15" fill="url(#glow)"/>
+  <!-- 轨道环：后半圈在球后 -->
+  <path d="M18 23 A14 4.5 0 0 1 46 23" transform="rotate(-18 32 23)" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.75"/>
+  <!-- 智能体球 -->
+  <circle cx="32" cy="23" r="8.5" fill="url(#orb)"/>
+  <!-- 轨道环：前半圈在球前 -->
+  <path d="M18 23 A14 4.5 0 0 0 46 23" transform="rotate(-18 32 23)" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.95"/>
+  <!-- 底座：顶面 + 两个侧面 -->
+  <polygon points="32,37 54,45.5 32,54 10,45.5" fill="#ffffff"/>
+  <polygon points="10,45.5 32,54 32,59 10,50.5" fill="#bfdbfe"/>
+  <polygon points="54,45.5 32,54 32,59 54,50.5" fill="#93c5fd"/>
+</svg>

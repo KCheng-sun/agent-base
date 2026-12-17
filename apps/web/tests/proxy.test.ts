@@ -24,6 +24,10 @@ describe("proxy", () => {
     expect(proxy(req("/api/auth/login", SESSION)).status).toBe(200);
   });
 
+  it("品牌图 /icon.svg 对未登录开放（登录页也用它，不能被重定向成 HTML）", () => {
+    expect(proxy(req("/icon.svg")).status).toBe(200);
+  });
+
   it("带会话 cookie 的请求放行", () => {
     expect(proxy(req("/agents", SESSION)).status).toBe(200);
     expect(proxy(req("/api/agents", SESSION)).status).toBe(200);

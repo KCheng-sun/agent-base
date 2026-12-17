@@ -25,7 +25,11 @@ const mcpUrl = `http://127.0.0.1:${MCP_PORT}/mcp`;
 const T = new Date("2026-01-15T08:30:00Z");
 const STUB = { name: "stub-llm", type: "openai-compatible", baseUrl: "http://127.0.0.1:9099/v1", apiKey: "sk-x", models: [{ id: "chat", contextWindow: 64000 }] };
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+// toHaveScreenshot 只等字体不等图片：品牌图首次请求时 dev 还在编译路由，截图会拍到裂图，先等所有图片加载完
+const shot = async (page: Page, name: string) => {
+  await page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0));
+  return expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+};
 
 async function login(page: Page) {
   await page.goto("/login");

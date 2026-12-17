@@ -86,7 +86,7 @@
 
 ## 6. 颜色与文案
 
-- 只用语义令牌：`bg-primary`、`text-success`、`bg-muted`、`border-border`……；不写 `bg-blue-600`、`bg-white` 这类调色板裸色类和内联颜色。
+- 只用语义令牌：`bg-primary`、`text-success`、`bg-muted`、`border-border`……；不写 `bg-blue-600`、`bg-white` 这类调色板裸色类和内联颜色。唯一例外是品牌标识：SVG 只有 `src/app/icon.svg` 一份（同时是 favicon，渐变色阶写死为品牌色），页面用 `<BrandMark />` 引用，不在页面里内联 SVG。
 - 按钮、输入框、文本域、文件选择、下拉、复选、开关、弹窗一律用 `src/components/ui/` 下的 shadcn 组件；页面代码里不出现小写的 `<button>` `<input>` `<textarea>` `<select>`（`tests/ui-conventions.test.ts` 把关）。
 - 枚举文案统一走 `src/lib/ui/labels.ts`（`providerTypeLabel` 等），不把 `openai-compatible`、`mcp-http` 这类内部标识直接显示给用户；新增枚举先加映射和单测，再用到页面。
 - 数值带单位时用半角空格隔开（`150 ms`、`5 Token`），全站一致。

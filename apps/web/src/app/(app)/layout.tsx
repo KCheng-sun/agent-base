@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
+import { BrandMark } from "@/components/brand-mark";
 import { getSessionUserByCookieHeader } from "@/lib/server/auth";
 import { countPendingApprovals } from "@/lib/server/approvals";
 import { LogoutButton } from "./logout-button";
@@ -21,9 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="lg">
                 <Link href="/agents">
-                  <span aria-hidden="true" className="grid size-8 place-items-center rounded-md bg-primary font-bold text-primary-foreground group-data-[collapsible=icon]:size-4 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:mx-auto">
-                    A
-                  </span>
+                  <BrandMark className="group-data-[collapsible=icon]:size-5 group-data-[collapsible=icon]:mx-auto" />
                   <span className="font-semibold group-data-[collapsible=icon]:hidden">Agent Base</span>
                 </Link>
               </SidebarMenuButton>

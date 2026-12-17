@@ -46,6 +46,10 @@ test("外壳：侧边栏按角色分两组，页头有标题、切换按钮与�
   await expect(nav(page).getByRole("link")).toHaveText(["智能体", "会话记录", "运行记录", "评测", "告警", "审批", "Skill 库", "工具库", "模型供应商"]);
   await expect(nav(page).getByText("资源与配置", { exact: true })).toBeVisible();
 
+  // 品牌标识：侧栏用的图与 favicon 是同一个文件 /icon.svg
+  await expect(page.getByRole("complementary", { name: "侧边栏" }).locator('img[src="/icon.svg"]')).toBeVisible();
+  expect((await page.request.get("/icon.svg")).status()).toBe(200);
+
   // 页头：恰一个一级标题；切换按钮与标题、主操作在同一行，主操作在右侧
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toHaveText("智能体");
