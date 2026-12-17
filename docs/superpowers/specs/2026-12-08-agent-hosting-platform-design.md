@@ -62,7 +62,7 @@
 - **Web + API：Next.js（App Router）**，API 走 Route Handlers（REST + SSE）。
 - **运行执行器：独立进程 `worker`**，从 Postgres 队列领任务。循环是长任务，不能活在 Web 请求生命周期里。
 - **数据库：Postgres 16**。配置、版本、运行、步骤、评测都在里面。**不引入 Redis**，队列用 Postgres。
-- **观测与评测：Arize Phoenix**（自托管，OTLP/HTTP 接入，单容器 + 复用 Postgres），只负责 trace 存储、跨运行检索、成本统计和 trace UI。打分逻辑在平台内实现（见 5.7），结果落 Postgres，可再同步为 trace 标注。只依赖 OTLP 标准契约，后端可换。（修订 2026-12-09：原选 Langfuse v2 无 OTLP 端点，v3 需 ClickHouse/Redis/MinIO，不符合最小部署。）
+- **观测与评测：Arize Phoenix**（自托管，OTLP/HTTP 接入，单容器 + 复用 Postgres），只负责 trace 存储、跨运行检索、成本统计和 trace UI（修订 2026-12-17：页面默认不对宿主机开放，只作为 worker 的导出目标；要看时取消 compose 里 ports 的注释按需打开）。打分逻辑在平台内实现（见 5.7），结果落 Postgres，可再同步为 trace 标注。只依赖 OTLP 标准契约，后端可换。（修订 2026-12-09：原选 Langfuse v2 无 OTLP 端点，v3 需 ClickHouse/Redis/MinIO，不符合最小部署。）
 - **部署：docker compose**（postgres、phoenix、web、worker）。
 - 为什么不 Python：评测不靠 Python 生态后，Python 的优势只剩模型生态，而 AI SDK 已覆盖；两种语言对小团队是净负担。
 

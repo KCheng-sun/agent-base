@@ -20,7 +20,8 @@ services:
       timeout: 3s
       retries: 30
 
-  # Arize Phoenix：trace 后端（OTLP/HTTP 原生，LLM 感知的 trace UI；无需登录，故只绑本机端口）
+  # Arize Phoenix：trace 后端（OTLP/HTTP 原生，LLM 感知的 trace UI）。只在 compose 网络内供 worker 导出，
+  # 页面默认不对宿主机开放；要看 trace 时取消下面 ports 两行的注释后 docker compose up -d phoenix（无鉴权，故只绑本机回环）
   phoenix:
     image: arizephoenix/phoenix:version-22.2.0
     depends_on:
@@ -32,8 +33,8 @@ services:
       PHOENIX_SQL_DATABASE_URL: postgresql://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent}@postgres:5432/phoenix
       # 绑定非回环地址时 Phoenix 默认开鉴权；端口只发布到宿主机 127.0.0.1，故显式关闭
       PHOENIX_ENABLE_AUTH: "false"
-    ports:
-      - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
+    # ports:
+    #   - "127.0.0.1:6006:6006"
     restart: unless-stopped
     healthcheck:
       # 镜像极简（无 sh/wget）：用自带 python 探活

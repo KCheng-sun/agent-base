@@ -51,4 +51,4 @@
 
 #### Scenario: 内网部署
 - **WHEN** 在只能访问内网模型服务的环境部署
-- **THEN** 平台全部功能可用，trace 可在本地 Phoenix 查看
+- **THEN** 平台全部功能可用，trace 导出到本地 Phoenix（页面默认不开放，取消 compose 里 ports 的注释后可在本机查看）
